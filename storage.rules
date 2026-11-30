@@ -1,0 +1,99 @@
+rules_version = '2';
+
+service firebase.storage {
+  match /b/{bucket}/o {
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function hasOrg(orgId) {
+      return isSignedIn()
+        && request.auth.token.orgId is string
+        && request.auth.token.orgId == orgId;
+    }
+
+    function isOwner(orgId) {
+      return hasOrg(orgId) && request.auth.token.role == 'owner';
+    }
+
+    function isStaff(orgId) {
+      return hasOrg(orgId) && request.auth.token.role in ['owner', 'trainer'];
+    }
+
+    function isTutorOwner(orgId, tutorId) {
+      return hasOrg(orgId)
+        && request.auth.token.role == 'tutor'
+        && request.auth.token.tutorId is string
+        && request.auth.token.tutorId == tutorId;
+    }
+
+    function isImageUpload(maxBytes) {
+      return request.resource != null
+        && request.resource.size <= maxBytes
+        && request.resource.contentType.matches('image/(jpeg|png|webp)');
+    }
+
+    function isVideoUpload(maxBytes) {
+      return request.resource != null
+        && request.resource.size <= maxBytes
+        && request.resource.contentType.matches('video/(mp4|quicktime|webm)');
+    }
+
+    // Logomarca oficial da organização
+    match /organizations/{orgId}/brand/{fileName} {
+      allow read: if hasOrg(orgId);
+      allow create, update: if isOwner(orgId) && isImageUpload(5 * 1024 * 1024);
+      allow delete: if isOwner(orgId);
+    }
+
+    // Fotos e prontuários de cães (escopados por tutorId para isolamento direto no Storage)
+    match /organizations/{orgId}/tutors/{tutorId}/dogs/{dogId}/{fileName} {
+      allow read: if isStaff(orgId) || isTutorOwner(orgId, tutorId);
+      allow create, update: if isStaff(orgId) && isImageUpload(10 * 1024 * 1024);
+      allow delete: if isStaff(orgId);
+    }
+
+    // Anexos (foto/vídeo) de avaliações comportamentais
+    match /organizations/{orgId}/tutors/{tutorId}/evaluations/{evalId}/{fileName} {
+      allow read: if isStaff(orgId) || isTutorOwner(orgId, tutorId);
+      allow create, update: if isStaff(orgId)
+        && (isImageUpload(15 * 1024 * 1024) || isVideoUpload(100 * 1024 * 1024));
+      allow delete: if false;
+    }
+
+    // Biblioteca de exercícios e catálogo de serviços
+    match /organizations/{orgId}/exercises/{exerciseId}/{fileName} {
+      allow read: if hasOrg(orgId);
+      allow create, update: if isStaff(orgId)
+        && (isImageUpload(15 * 1024 * 1024) || isVideoUpload(100 * 1024 * 1024));
+      allow delete: if isStaff(orgId);
+    }
+
+    match /organizations/{orgId}/services/{serviceId}/{fileName} {
+      allow read: if hasOrg(orgId);
+      allow create, update: if isStaff(orgId) && isImageUpload(10 * 1024 * 1024);
+      allow delete: if isStaff(orgId);
+    }
+
+    // Comprovações de tarefas (fotos/vídeos enviados pelo tutor ou orientações do adestrador)
+    match /organizations/{orgId}/tutors/{tutorId}/tasks/{assignmentId}/{fileName} {
+      allow read: if isStaff(orgId) || isTutorOwner(orgId, tutorId);
+      allow create: if (isStaff(orgId) || isTutorOwner(orgId, tutorId))
+        && (isImageUpload(15 * 1024 * 1024) || isVideoUpload(100 * 1024 * 1024));
+      allow update, delete: if false;
+    }
+
+    // Vídeos para análise (até 100 MB, privados por organização e tutor)
+    match /organizations/{orgId}/tutors/{tutorId}/videos/{submissionId}/{fileName} {
+      allow read: if isStaff(orgId) || isTutorOwner(orgId, tutorId);
+      allow create: if (isStaff(orgId) || isTutorOwner(orgId, tutorId))
+        && isVideoUpload(100 * 1024 * 1024);
+      allow update, delete: if false;
+    }
+
+    // Bloqueio padrão para qualquer outro caminho
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+  }
+}

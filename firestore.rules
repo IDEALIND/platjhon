@@ -1,0 +1,2124 @@
+rules_version = '2';
+
+// =============================================================================
+// JHON DOG TRAINER — Cloud Firestore Security Rules (Prototype)
+// =============================================================================
+// Multi-tenant, multi-professional SaaS security rules using Firebase Auth
+// Custom Claims (`orgId`, `role` in ['owner', 'trainer', 'tutor'], `tutorId`).
+//
+// NOTE: Treat these rules as a security prototype until verified against the
+// Firebase Emulator Suite (`@firebase/rules-unit-testing`) and reviewed prior
+// to production launch.
+// =============================================================================
+// Assumed Data Model (33 Collections)
+// =============================================================================
+//
+// 1. organizations/{orgId}
+//    - Brand, contact, timezone, and operational settings for each tenant.
+//    - Fields: name (string, req), slug (string, immut), tradeName (opt string),
+//      tagline (opt string), description (opt string), email (opt email),
+//      phone (opt string), whatsapp (opt string), address (opt string),
+//      city (opt string), state (opt string), zipCode (opt string),
+//      timezone (string, req), logoUrl (opt url), logoPath (opt path),
+//      primaryColor (opt hex), secondaryColor (opt hex),
+//      bookingSettings (opt map), notificationSettings (opt map),
+//      status (string, immut), plan (opt string, immut),
+//      ownerUid (opt string, immut), createdAt (timestamp, immut),
+//      updatedAt (timestamp, req)
+//
+// 2. profiles/{userId}
+//    - Authenticated user personal profile (no role/privilege fields).
+//    - Fields: uid (opt string == userId, immut), displayName (string, req),
+//      email (email == token.email, req, immut), phone (opt string),
+//      photoUrl (opt url), defaultOrganizationId (string == token.orgId, req, immut),
+//      createdAt (opt timestamp, immut), updatedAt (timestamp, req)
+//
+// 3. organizationMembers/{memberId}
+//    - Server-managed membership & RBAC records (Admin SDK / Cloud Functions only).
+//    - Fields: organizationId, userId, role, tutorId, status, createdAt, updatedAt
+//
+// 4. tutors/{tutorId}
+//    - Client/tutor records managed by staff; owning tutor may update contact info.
+//    - Fields: organizationId (req, immut), userId (opt/null string, immut),
+//      name (string, req), email (opt email), phone (opt string),
+//      whatsapp (opt string), address (opt string), city (opt string),
+//      state (opt string), zipCode (opt string), documentNumber (opt string),
+//      emergencyContact (opt string), notes (opt string),
+//      status (active|inactive|invited|archived, req),
+//      createdByUid (opt string, immut), createdAt (timestamp, immut),
+//      updatedAt (timestamp, req)
+//
+// 5. dogs/{dogId}
+//    - Dog profiles & behavioral/medical baselines scoped to org + tutor.
+//    - Fields: organizationId (req, immut), tutorId (req, immut), name (req),
+//      breed, sex, size, birthDate, ageMonths, weightKg, neutered, temperament,
+//      behaviorHistory, fears (list<=10), triggers (list<=10),
+//      difficulties (list<=10), behaviorGoals (list<=10), allergies, medications,
+//      medicalNotes, observations, photoUrl, photoPath, status (req),
+//      createdByUid (immut), createdAt (immut), updatedAt (req)
+//
+// 6. dogHealthRecords/{recordId}
+//    - Vaccines, allergies, medications, and vet notes per dog.
+//    - Fields: organizationId (req, immut), tutorId (req, immut),
+//      dogId (req, immut), recordType (req), title (req), description,
+//      veterinarian, clinicName, administeredAt, nextDueAt, attachmentUrl,
+//      attachmentPath, createdByUid (immut), createdAt (immut), updatedAt (req)
+//
+// 7. trainingPlans/{planId}
+//    - Individualized training plans per dog.
+//    - Fields: organizationId (req, immut), tutorId (req, immut),
+//      dogId (req, immut), title (req), goalSummary, status (req),
+//      progressPercent (0..100), totalExercises, completedExercises,
+//      startDate, targetEndDate, notes, createdByUid (immut),
+//      createdAt (immut), updatedAt (req)
+//
+// 8. planExercises/{itemId}
+//    - Ordered exercises within a training plan.
+//    - Fields: organizationId (req, immut), tutorId (req, immut),
+//      dogId (req, immut), planId (req, immut), exerciseId (req, immut),
+//      title, instructions, orderIndex (int 0..500, req), targetReps,
+//      completedReps, frequencyLabel, status (req), createdByUid (immut),
+//      createdAt (immut), updatedAt (req)
+//
+// 9. evaluations/{evalId}
+//    - Immutable historical behavioral evaluations (1..5 criterion scores).
+//    - Fields: organizationId (req), tutorId (req), dogId (req),
+//      templateId, templateName, overallScore (1..5, req),
+//      scores (list 1..20 of {criterionId, criterionName, score 1..5, notes}, req),
+//      summary, recommendations, attachments (list<=10),
+//      evaluatedAt (timestamp, req), evaluatorUid (req), evaluatorName,
+//      createdAt (timestamp, req)
+//
+// 10. evaluationTemplates/{templateId}
+//     - Organization-level behavioral assessment templates.
+//     - Fields: organizationId (req, immut), name (req), description,
+//       criteriaIds (list<=20), isDefault, isActive (req),
+//       createdByUid (immut), createdAt (immut), updatedAt (req)
+//
+// 11. evaluationCriteria/{criterionId}
+//     - Organization-level assessment criteria (1..5 scale).
+//     - Fields: organizationId (req, immut), templateId, name (req),
+//       description, category, orderIndex (req), minScore, maxScore,
+//       isActive (req), createdByUid (immut), createdAt (immut), updatedAt (req)
+//
+// 12. exerciseCategories/{categoryId}
+//     - Organization-level categories for the exercise library.
+//     - Fields: organizationId (req, immut), name (req), description, color,
+//       icon, orderIndex, isActive (req), createdByUid (immut),
+//       createdAt (immut), updatedAt (req)
+//
+// 13. exercises/{exerciseId}
+//     - Exercise library items with instructions and demonstration media.
+//     - Fields: organizationId (req, immut), categoryId (req), title (req),
+//       summary, instructions, difficulty, durationMinutes, imageUrl, imagePath,
+//       videoUrl, videoPath, steps (list<=15), tags (list<=10), isActive (req),
+//       createdByUid (immut), createdAt (immut), updatedAt (req)
+//
+// 14. services/{serviceId}
+//     - Service catalog (in_person, online, hybrid).
+//     - Fields: organizationId (req, immut), name (req), description,
+//       modality (req), durationMinutes (req), priceCents, currency, imageUrl,
+//       imagePath, isActive (req), allowTutorRequest, createdByUid (immut),
+//       createdAt (immut), updatedAt (req)
+//
+// 15. exerciseCompletions/{completionId}
+//     - Immutable execution logs recorded by staff or owning tutor.
+//     - Fields: organizationId (req), tutorId (req), dogId (req), planId (req),
+//       planExerciseId (req), exerciseId, recordedByUid (== auth.uid, req),
+//       recordedByRole, notes, durationMinutes, rating (1..5),
+//       completedAt (req), createdAt (req)
+//
+// 16. tasks/{taskId}
+//     - Reusable task templates managed by staff.
+//     - Fields: organizationId (req, immut), title (req), description,
+//       instructions, category, recurrence, requiresProof, estimatedMinutes,
+//       isActive (req), createdByUid (immut), createdAt (immut), updatedAt (req)
+//
+// 17. taskAssignments/{assignmentId}
+//     - Assigned tasks per tutor/dog; tutor may only transition to in_progress/submitted.
+//     - Fields: organizationId (req, immut), tutorId (req, immut),
+//       dogId (req, immut), taskId (immut), title (req), instructions,
+//       recurrence, requiresProof, status (req), dueAt (req), startedAt,
+//       submittedAt, reviewedAt, reviewedByUid, reviewNotes, assignedByUid (immut),
+//       createdByUid (immut), createdAt (immut), updatedAt (req)
+//
+// 18. taskSubmissions/{submissionId}
+//     - Proof submissions (photo/video/notes) reviewed by staff.
+//     - Fields: organizationId (req, immut), tutorId (req, immut),
+//       dogId (req, immut), assignmentId (req, immut), submittedByUid (req, immut),
+//       notes (immut), mediaType (immut), mediaUrl (immut), mediaPath (immut),
+//       reviewStatus (pending|approved|needs_revision, req), feedback,
+//       reviewedByUid, reviewedAt, createdAt (immut), updatedAt (req)
+//
+// 19. serviceAssignments/{assignmentId}
+//     - Service enrollments or tutor requests (status == 'requested' for tutor).
+//     - Fields: organizationId (req, immut), tutorId (req, immut), dogId,
+//       serviceId (req, immut), serviceName, modality, status (req), notes,
+//       staffNotes, requestedByUid (immut), priceCents, createdAt (immut),
+//       updatedAt (req)
+//
+// 20. availabilityRules/{ruleId}
+//     - Recurring weekly schedule windows managed by staff.
+//     - Fields: organizationId (req, immut), trainerUid, dayOfWeek (0..6, req),
+//       startTime (HH:MM, req), endTime (HH:MM, req), slotDurationMinutes (req),
+//       bufferMinutes, modalities, isActive (req), validFrom (opt YYYY-MM-DD),
+//       validUntil (opt YYYY-MM-DD), createdByUid (immut),
+//       createdAt (immut), updatedAt (req)
+//
+// 21. blockedDates/{blockId}
+//     - Blocked dates/intervals managed by staff.
+//     - Fields: organizationId (req, immut), trainerUid, date (YYYY-MM-DD),
+//       startAt, endAt, allDay (bool, req), reason, createdByUid (immut),
+//       createdAt (immut), updatedAt (req)
+//
+// 22. appointments/{appointmentId}
+//     - Bookings; confirmations & slot locking go through server Admin SDK only.
+//     - Fields: organizationId (req, immut), tutorId (req, immut),
+//       dogId (req, immut), serviceId, trainerUid, modality (req), status (req),
+//       startAt (req), endAt (req), timezone, locationNotes, meetingUrl,
+//       tutorNotes, staffNotes, cancelReason, cancelledByUid, slotLockId,
+//       recurrenceGroupId (opt), requestedStartAt (opt timestamp),
+//       requestedEndAt (opt timestamp), rescheduleReason (opt),
+//       rescheduleRequestedBy (opt tutor|staff),
+//       createdByUid (req, immut), createdAt (immut), updatedAt (req)
+//
+// 23. slotLocks/{lockId}
+//     - Server-only concurrency lock documents preventing double-booking.
+//     - Fields: organizationId, trainerUid, appointmentId, startAt, endAt, createdAt
+//
+// 24. trainerReviews/{reviewId}
+//     - Immutable reviews created once per completed appointment (reviewId == appointmentId).
+//     - Fields: organizationId (req), tutorId (req), appointmentId (== reviewId, req),
+//       trainerUid, serviceId, overallRating (1..5, req), punctualityRating (1..5),
+//       clarityRating (1..5), careRating (1..5), comment, wouldRecommend,
+//       createdByUid (req), createdAt (req)
+//
+// 25. reviewResponses/{responseId}
+//     - Official staff replies to trainer reviews.
+//     - Fields: organizationId (req, immut), tutorId (req, immut),
+//       reviewId (req, immut), responderUid (req, immut), responderName,
+//       message (req), createdAt (immut), updatedAt (req)
+//
+// 26. reviewReports/{reportId}
+//     - Moderation flags opened by staff and resolved only by org owner.
+//     - Fields: organizationId (req, immut), reviewId (req, immut),
+//       reportedByUid (req, immut), reason (req, immut), details (immut),
+//       status (req), resolutionNotes, resolvedByUid, resolvedAt,
+//       createdAt (immut), updatedAt (req)
+//
+// 27. videoSubmissions/{submissionId}
+//     - Private training videos uploaded by tutors/staff for trainer review.
+//     - Fields: organizationId (req, immut), tutorId (req, immut),
+//       dogId (req, immut), exerciseId, assignmentId, title (req), tutorNotes,
+//       storagePath (req, immut), videoUrl, thumbnailUrl, durationSeconds,
+//       fileSizeBytes (immut), mimeType (immut), status (req), trainerFeedback,
+//       reviewedByUid, reviewedAt, uploadedByUid (req, immut),
+//       createdAt (immut), updatedAt (req)
+//
+// 28. notifications/{notificationId}
+//     - Server-generated user notifications; user can only mark read/readAt.
+//     - Fields: organizationId (req, immut), userId (req, immut), type (req, immut),
+//       title (req, immut), body (immut), link (immut), entityType (immut),
+//       entityId (immut), read (bool, req), readAt, createdAt (immut), updatedAt
+//
+// 29. notificationPreferences/{userId}
+//     - Per-user notification channel & category preferences.
+//     - Fields: organizationId (req, immut), userId (== userId, req, immut),
+//       emailEnabled (req), pushEnabled (req), inAppEnabled (req),
+//       appointmentReminders, taskReminders, videoFeedbackAlerts, reviewAlerts,
+//       quietHoursStart, quietHoursEnd, createdAt (immut), updatedAt (req)
+//
+// 30. pushSubscriptions/{subId}
+//     - Per-user Web Push / FCM device subscription tokens.
+//     - Fields: organizationId (req, immut), userId (== auth.uid, req, immut),
+//       endpoint, token, platform (req), userAgent, p256dh, auth,
+//       isActive (req), createdAt (immut), updatedAt (req)
+//
+// 31. automationExecutions/{id}
+//     - Server-only background automation logs (owner read-only).
+//
+// 32. auditLogs/{id}
+//     - Server-only immutable security & administrative audit trail (owner read-only).
+//
+// 33. payments/{id}
+//     - Server-only billing/payment records (owner or owning tutor read-only).
+// =============================================================================
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // =========================================================================
+    // Authentication & Multi-Tenant RBAC Helpers
+    // =========================================================================
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function hasOrg(orgId) {
+      return isSignedIn()
+        && orgId is string
+        && orgId.size() > 0
+        && orgId.size() <= 128
+        && request.auth.token.get('orgId', '') == orgId;
+    }
+
+    function isOwner(orgId) {
+      return hasOrg(orgId) && request.auth.token.get('role', '') == 'owner';
+    }
+
+    function isStaff(orgId) {
+      return hasOrg(orgId) && request.auth.token.get('role', '') in ['owner', 'trainer'];
+    }
+
+    function isTutor(orgId) {
+      return hasOrg(orgId)
+        && request.auth.token.get('role', '') == 'tutor'
+        && request.auth.token.get('tutorId', '') != '';
+    }
+
+    function isTutorOwner(orgId, tutorId) {
+      return isTutor(orgId)
+        && tutorId is string
+        && tutorId.size() > 0
+        && tutorId.size() <= 128
+        && request.auth.token.get('tutorId', '') == tutorId;
+    }
+
+    // =========================================================================
+    // Generic Schema, Type, Bounds & Immutability Helpers
+    // =========================================================================
+
+    function hasRequiredFields(data, fields) {
+      return data.keys().hasAll(fields);
+    }
+
+    function hasOnlyAllowedFields(data, fields) {
+      return data.keys().hasOnly(fields);
+    }
+
+    function affectedKeysOnly(fields) {
+      return request.resource.data.diff(resource.data).affectedKeys().hasOnly(fields);
+    }
+
+    function areImmutableFieldsUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    function isNonEmptyString(val, maxLen) {
+      return val is string && val.size() > 0 && val.size() <= maxLen;
+    }
+
+    function isOptString(data, key, maxLen) {
+      let val = data.get(key, null);
+      return (val is string && val.size() <= maxLen) || val == null;
+    }
+
+    function isValidUrl(url) {
+      return url is string
+        && url.size() > 0
+        && url.size() <= 1000
+        && url.matches('^https?://.*');
+    }
+
+    function isValidOptUrl(data, key) {
+      let val = data.get(key, null);
+      return (val is string && val.size() <= 1000 && val.matches('^https?://.*'))
+        || val == ''
+        || val == null;
+    }
+
+    function isValidEmail(email) {
+      return email is string
+        && email.size() >= 5
+        && email.size() <= 254
+        && email.matches('^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}$');
+    }
+
+    function isOptEmail(data, key) {
+      let val = data.get(key, null);
+      return isValidEmail(val) || val == '' || val == null;
+    }
+
+    function isValidOptBool(data, key) {
+      let val = data.get(key, null);
+      return val is bool || val == null;
+    }
+
+    function isValidOptTimestamp(data, key) {
+      let val = data.get(key, null);
+      return val is timestamp || val == null;
+    }
+
+    function isValidOptInt(data, key, minVal, maxVal) {
+      let val = data.get(key, null);
+      return (val is int && val >= minVal && val <= maxVal) || val == null;
+    }
+
+    function isValidOptNumber(data, key, minVal, maxVal) {
+      let val = data.get(key, null);
+      return (val is number && val >= minVal && val <= maxVal) || val == null;
+    }
+
+    function isRecent(time) {
+      return time is timestamp
+        && time >= request.time - duration.value(5, 'm')
+        && time <= request.time + duration.value(1, 'm');
+    }
+
+    function isValidTimeHHMM(val) {
+      return val is string && val.matches('^([01][0-9]|2[0-3]):[0-5][0-9]$');
+    }
+
+    function isValidOptTimeHHMM(data, key) {
+      let val = data.get(key, null);
+      return isValidTimeHHMM(val) || val == '' || val == null;
+    }
+
+    function isValidOptHexColor(data, key) {
+      let val = data.get(key, null);
+      return (val is string && val.matches('^#[0-9a-fA-F]{6}$')) || val == '' || val == null;
+    }
+
+    function startsWithPathPrefix(path, prefix) {
+      let pLen = prefix.size();
+      return path is string
+        && path.size() > pLen
+        && path.size() <= 500
+        && path[0:pLen] == prefix
+        && !path.matches('.*(\\.\\.|//).*');
+    }
+
+    function isValidOptOrgPath(data, key, orgId) {
+      let val = data.get(key, null);
+      return startsWithPathPrefix(val, 'organizations/' + orgId + '/')
+        || val == ''
+        || val == null;
+    }
+
+    // =========================================================================
+    // Bounded Array Validators (Expression-Budget Safe)
+    // =========================================================================
+
+    function isValidStringListItems(arr, maxItems, maxItemLen) {
+      let n = arr.size();
+      return n <= maxItems
+        && (n == 0 || (arr[0] is string && arr[0].size() > 0 && arr[0].size() <= maxItemLen))
+        && (n <= 1 || (arr[n - 1] is string && arr[n - 1].size() > 0 && arr[n - 1].size() <= maxItemLen))
+        && (n <= 2 || arr.join('').size() <= maxItems * maxItemLen);
+    }
+
+    function isValidBoundedList(arr, maxItems, maxItemLen) {
+      return arr is list && isValidStringListItems(arr, maxItems, maxItemLen);
+    }
+
+    function isOptStringList(data, key, maxItems, maxItemLen) {
+      let val = data.get(key, null);
+      return isValidBoundedList(val, maxItems, maxItemLen) || val == null;
+    }
+
+    function isValidWorkingDayItem(val) {
+      return val is int && val >= 0 && val <= 6;
+    }
+
+    function isValidWorkingDayItems(arr) {
+      let n = arr.size();
+      return n <= 7
+        && (n == 0 || isValidWorkingDayItem(arr[0]))
+        && (n <= 1 || isValidWorkingDayItem(arr[n - 1]));
+    }
+
+    function isValidWorkingDays(arr) {
+      return arr is list && isValidWorkingDayItems(arr);
+    }
+
+    function isValidModalities(arr) {
+      return arr is list
+        && arr.size() >= 1
+        && arr.size() <= 2
+        && arr[0] in ['in_person', 'online']
+        && (arr.size() < 2 || arr[1] in ['in_person', 'online']);
+    }
+
+    // =========================================================================
+    // Cross-Document Multi-Tenant Relational Integrity Helpers
+    // =========================================================================
+
+    function tutorBelongsToOrg(orgId, tutorId) {
+      return isNonEmptyString(tutorId, 128)
+        && exists(/databases/$(database)/documents/tutors/$(tutorId))
+        && get(/databases/$(database)/documents/tutors/$(tutorId)).data.organizationId == orgId;
+    }
+
+    function dogBelongsToTutorAndOrg(orgId, tutorId, dogId) {
+      return isNonEmptyString(dogId, 128)
+        && exists(/databases/$(database)/documents/dogs/$(dogId))
+        && get(/databases/$(database)/documents/dogs/$(dogId)).data.organizationId == orgId
+        && get(/databases/$(database)/documents/dogs/$(dogId)).data.tutorId == tutorId;
+    }
+
+    function planBelongsToDogTutorOrg(orgId, tutorId, dogId, planId) {
+      return isNonEmptyString(planId, 128)
+        && exists(/databases/$(database)/documents/trainingPlans/$(planId))
+        && get(/databases/$(database)/documents/trainingPlans/$(planId)).data.organizationId == orgId
+        && get(/databases/$(database)/documents/trainingPlans/$(planId)).data.tutorId == tutorId
+        && get(/databases/$(database)/documents/trainingPlans/$(planId)).data.dogId == dogId;
+    }
+
+    function planExerciseMatchesContext(orgId, tutorId, dogId, planId, planExerciseId) {
+      return isNonEmptyString(planExerciseId, 128)
+        && exists(/databases/$(database)/documents/planExercises/$(planExerciseId))
+        && get(/databases/$(database)/documents/planExercises/$(planExerciseId)).data.organizationId == orgId
+        && get(/databases/$(database)/documents/planExercises/$(planExerciseId)).data.tutorId == tutorId
+        && get(/databases/$(database)/documents/planExercises/$(planExerciseId)).data.dogId == dogId
+        && get(/databases/$(database)/documents/planExercises/$(planExerciseId)).data.planId == planId;
+    }
+
+    function serviceBelongsToOrg(orgId, serviceId) {
+      return isNonEmptyString(serviceId, 128)
+        && exists(/databases/$(database)/documents/services/$(serviceId))
+        && get(/databases/$(database)/documents/services/$(serviceId)).data.organizationId == orgId;
+    }
+
+    function categoryBelongsToOrg(orgId, categoryId) {
+      return isNonEmptyString(categoryId, 128)
+        && exists(/databases/$(database)/documents/exerciseCategories/$(categoryId))
+        && get(/databases/$(database)/documents/exerciseCategories/$(categoryId)).data.organizationId == orgId;
+    }
+
+    function taskAssignmentMatchesContext(orgId, tutorId, dogId, assignmentId) {
+      return isNonEmptyString(assignmentId, 128)
+        && exists(/databases/$(database)/documents/taskAssignments/$(assignmentId))
+        && get(/databases/$(database)/documents/taskAssignments/$(assignmentId)).data.organizationId == orgId
+        && get(/databases/$(database)/documents/taskAssignments/$(assignmentId)).data.tutorId == tutorId
+        && get(/databases/$(database)/documents/taskAssignments/$(assignmentId)).data.dogId == dogId;
+    }
+
+    function exerciseBelongsToOrg(orgId, exerciseId) {
+      return isNonEmptyString(exerciseId, 128)
+        && exists(/databases/$(database)/documents/exercises/$(exerciseId))
+        && get(/databases/$(database)/documents/exercises/$(exerciseId)).data.organizationId == orgId;
+    }
+
+    function completedAppointmentMatches(orgId, tutorId, appointmentId) {
+      return isNonEmptyString(appointmentId, 128)
+        && exists(/databases/$(database)/documents/appointments/$(appointmentId))
+        && get(/databases/$(database)/documents/appointments/$(appointmentId)).data.organizationId == orgId
+        && get(/databases/$(database)/documents/appointments/$(appointmentId)).data.tutorId == tutorId
+        && get(/databases/$(database)/documents/appointments/$(appointmentId)).data.status == 'completed';
+    }
+
+    function reviewBelongsToTutorAndOrg(orgId, tutorId, reviewId) {
+      return isNonEmptyString(reviewId, 128)
+        && exists(/databases/$(database)/documents/trainerReviews/$(reviewId))
+        && get(/databases/$(database)/documents/trainerReviews/$(reviewId)).data.organizationId == orgId
+        && get(/databases/$(database)/documents/trainerReviews/$(reviewId)).data.tutorId == tutorId;
+    }
+
+    function reviewBelongsToOrg(orgId, reviewId) {
+      return isNonEmptyString(reviewId, 128)
+        && exists(/databases/$(database)/documents/trainerReviews/$(reviewId))
+        && get(/databases/$(database)/documents/trainerReviews/$(reviewId)).data.organizationId == orgId;
+    }
+
+    // =========================================================================
+    // Domain Validators (Used in BOTH create and update rules)
+    // =========================================================================
+
+    function isValidBookingSettingsMap(m) {
+      let slot = m.get('slotDurationMinutes', null);
+      let buf = m.get('bufferMinutes', null);
+      let maxD = m.get('maxAdvanceDays', null);
+      let minH = m.get('minNoticeHours', null);
+      let allowReq = m.get('allowTutorRequest', null);
+      let autoConf = m.get('autoConfirm', null);
+      let days = m.get('workingDays', null);
+      return m.keys().hasOnly([
+          'slotDurationMinutes', 'bufferMinutes', 'maxAdvanceDays',
+          'minNoticeHours', 'allowTutorRequest', 'autoConfirm', 'workingDays'
+        ])
+        && ((slot is int && slot >= 15 && slot <= 480) || slot == null)
+        && ((buf is int && buf >= 0 && buf <= 120) || buf == null)
+        && ((maxD is int && maxD >= 1 && maxD <= 365) || maxD == null)
+        && ((minH is int && minH >= 0 && minH <= 168) || minH == null)
+        && (allowReq is bool || allowReq == null)
+        && (autoConf is bool || autoConf == null)
+        && (isValidWorkingDays(days) || days == null);
+    }
+
+    function isValidBookingSettings(m) {
+      return m is map && isValidBookingSettingsMap(m);
+    }
+
+    function isValidNotificationSettingsMap(m) {
+      let emailRem = m.get('emailReminders', null);
+      let pushRem = m.get('pushReminders', null);
+      let hours = m.get('reminderHoursBefore', null);
+      return m.keys().hasOnly(['emailReminders', 'pushReminders', 'reminderHoursBefore'])
+        && (emailRem is bool || emailRem == null)
+        && (pushRem is bool || pushRem == null)
+        && ((hours is int && hours >= 1 && hours <= 168) || hours == null);
+    }
+
+    function isValidNotificationSettings(m) {
+      return m is map && isValidNotificationSettingsMap(m);
+    }
+
+    function isValidOrgProfileStrings(data) {
+      let slug = data.get('slug', null);
+      let tradeName = data.get('tradeName', null);
+      let tagline = data.get('tagline', null);
+      let description = data.get('description', null);
+      let ownerUid = data.get('ownerUid', null);
+      return ((slug is string && slug.size() <= 80) || slug == null)
+        && ((tradeName is string && tradeName.size() <= 160) || tradeName == null)
+        && ((tagline is string && tagline.size() <= 160) || tagline == null)
+        && ((description is string && description.size() <= 1000) || description == null)
+        && ((ownerUid is string && ownerUid.size() <= 128) || ownerUid == null);
+    }
+
+    function isValidOrgContactStrings(data) {
+      let phone = data.get('phone', null);
+      let whatsapp = data.get('whatsapp', null);
+      let address = data.get('address', null);
+      let city = data.get('city', null);
+      let state = data.get('state', null);
+      let zipCode = data.get('zipCode', null);
+      return ((phone is string && phone.size() <= 30) || phone == null)
+        && ((whatsapp is string && whatsapp.size() <= 30) || whatsapp == null)
+        && ((address is string && address.size() <= 250) || address == null)
+        && ((city is string && city.size() <= 80) || city == null)
+        && ((state is string && state.size() <= 40) || state == null)
+        && ((zipCode is string && zipCode.size() <= 20) || zipCode == null);
+    }
+
+    function isValidOrgBrandAndMeta(data, orgId) {
+      let email = data.get('email', null);
+      let logoUrl = data.get('logoUrl', null);
+      let logoPath = data.get('logoPath', null);
+      let primaryColor = data.get('primaryColor', null);
+      let secondaryColor = data.get('secondaryColor', null);
+      let status = data.get('status', 'active');
+      let plan = data.get('plan', null);
+      let createdAt = data.get('createdAt', null);
+      return (isValidEmail(email) || email == '' || email == null)
+        && ((logoUrl is string && logoUrl.size() <= 1000 && logoUrl.matches('^https?://.*'))
+          || logoUrl == '' || logoUrl == null)
+        && (startsWithPathPrefix(logoPath, 'organizations/' + orgId + '/brand/')
+          || logoPath == '' || logoPath == null)
+        && ((primaryColor is string && primaryColor.matches('^#[0-9a-fA-F]{6}$'))
+          || primaryColor == '' || primaryColor == null)
+        && ((secondaryColor is string && secondaryColor.matches('^#[0-9a-fA-F]{6}$'))
+          || secondaryColor == '' || secondaryColor == null)
+        && status in ['active', 'suspended', 'trial']
+        && (plan in ['starter', 'pro', 'enterprise'] || plan == null)
+        && (createdAt is timestamp || createdAt == null);
+    }
+
+    function isValidOrganization(data, orgId) {
+      let keys = data.keys();
+      let booking = data.get('bookingSettings', null);
+      let notif = data.get('notificationSettings', null);
+      return keys.hasOnly([
+          'name', 'slug', 'tradeName', 'tagline', 'description', 'email',
+          'phone', 'whatsapp', 'address', 'city', 'state', 'zipCode',
+          'timezone', 'logoUrl', 'logoPath', 'primaryColor', 'secondaryColor',
+          'bookingSettings', 'notificationSettings', 'status', 'plan',
+          'ownerUid', 'createdAt', 'updatedAt'
+        ])
+        && keys.hasAll(['name', 'timezone', 'updatedAt'])
+        && isNonEmptyString(data.name, 120)
+        && isNonEmptyString(data.timezone, 64)
+        && data.updatedAt is timestamp
+        && isValidOrgProfileStrings(data)
+        && isValidOrgContactStrings(data)
+        && isValidOrgBrandAndMeta(data, orgId)
+        && (isValidBookingSettings(booking) || booking == null)
+        && (isValidNotificationSettings(notif) || notif == null);
+    }
+
+    function isValidProfile(data, userId) {
+      return hasOnlyAllowedFields(data, [
+          'uid', 'displayName', 'email', 'phone', 'photoUrl',
+          'defaultOrganizationId', 'createdAt', 'updatedAt'
+        ])
+        && hasRequiredFields(data, ['displayName', 'email', 'defaultOrganizationId', 'updatedAt'])
+        && (!('uid' in data) || data.uid == userId)
+        && isNonEmptyString(data.displayName, 120)
+        && isValidEmail(data.email)
+        && isOptString(data, 'phone', 30)
+        && isValidOptUrl(data, 'photoUrl')
+        && isNonEmptyString(data.defaultOrganizationId, 128)
+        && isValidOptTimestamp(data, 'createdAt')
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidTutor(data) {
+      return hasOnlyAllowedFields(data, [
+          'organizationId', 'userId', 'name', 'email', 'phone', 'whatsapp',
+          'address', 'city', 'state', 'zipCode', 'documentNumber',
+          'emergencyContact', 'notes', 'status', 'createdByUid',
+          'createdAt', 'updatedAt'
+        ])
+        && hasRequiredFields(data, ['organizationId', 'name', 'status', 'createdAt', 'updatedAt'])
+        && isNonEmptyString(data.organizationId, 128)
+        && isOptString(data, 'userId', 128)
+        && isNonEmptyString(data.name, 120)
+        && isOptEmail(data, 'email')
+        && isOptString(data, 'phone', 30)
+        && isOptString(data, 'whatsapp', 30)
+        && isOptString(data, 'address', 250)
+        && isOptString(data, 'city', 80)
+        && isOptString(data, 'state', 40)
+        && isOptString(data, 'zipCode', 20)
+        && isOptString(data, 'documentNumber', 32)
+        && isOptString(data, 'emergencyContact', 160)
+        && isOptString(data, 'notes', 2000)
+        && data.status in ['active', 'inactive', 'invited', 'archived']
+        && isOptString(data, 'createdByUid', 128)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidDog(data) {
+      return hasOnlyAllowedFields(data, [
+          'organizationId', 'tutorId', 'name', 'breed', 'sex', 'size',
+          'birthDate', 'ageMonths', 'weightKg', 'neutered', 'temperament',
+          'behaviorHistory', 'fears', 'triggers', 'difficulties',
+          'behaviorGoals', 'allergies', 'medications', 'medicalNotes',
+          'observations', 'photoUrl', 'photoPath', 'status', 'createdByUid',
+          'createdAt', 'updatedAt'
+        ])
+        && hasRequiredFields(data, ['organizationId', 'tutorId', 'name', 'status', 'createdAt', 'updatedAt'])
+        && isNonEmptyString(data.organizationId, 128)
+        && isNonEmptyString(data.tutorId, 128)
+        && isNonEmptyString(data.name, 100)
+        && isOptString(data, 'breed', 100)
+        && (!('sex' in data) || data.sex == null || data.sex in ['male', 'female', 'unknown'])
+        && (!('size' in data) || data.size == null || data.size in ['small', 'medium', 'large', 'giant'])
+        && isValidOptTimestamp(data, 'birthDate')
+        && isValidOptInt(data, 'ageMonths', 0, 360)
+        && isValidOptNumber(data, 'weightKg', 0.1, 150)
+        && isValidOptBool(data, 'neutered')
+        && isOptString(data, 'temperament', 500)
+        && isOptString(data, 'behaviorHistory', 2000)
+        && isOptStringList(data, 'fears', 10, 120)
+        && isOptStringList(data, 'triggers', 10, 120)
+        && isOptStringList(data, 'difficulties', 10, 160)
+        && isOptStringList(data, 'behaviorGoals', 10, 160)
+        && isOptString(data, 'allergies', 500)
+        && isOptString(data, 'medications', 500)
+        && isOptString(data, 'medicalNotes', 2000)
+        && isOptString(data, 'observations', 2000)
+        && isValidOptUrl(data, 'photoUrl')
+        && (!('photoPath' in data) || data.photoPath == null || data.photoPath == ''
+          || startsWithPathPrefix(data.photoPath, 'organizations/' + data.organizationId + '/tutors/' + data.tutorId + '/dogs/'))
+        && data.status in ['active', 'paused', 'completed', 'archived']
+        && isOptString(data, 'createdByUid', 128)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidDogHealthRecord(data) {
+      return hasOnlyAllowedFields(data, [
+          'organizationId', 'tutorId', 'dogId', 'recordType', 'title',
+          'description', 'veterinarian', 'clinicName', 'administeredAt',
+          'nextDueAt', 'attachmentUrl', 'attachmentPath', 'createdByUid',
+          'createdAt', 'updatedAt'
+        ])
+        && hasRequiredFields(data, ['organizationId', 'tutorId', 'dogId', 'recordType', 'title', 'createdAt', 'updatedAt'])
+        && isNonEmptyString(data.organizationId, 128)
+        && isNonEmptyString(data.tutorId, 128)
+        && isNonEmptyString(data.dogId, 128)
+        && data.recordType in ['vaccine', 'deworming', 'allergy', 'medication', 'vet_note', 'incident', 'other']
+        && isNonEmptyString(data.title, 160)
+        && isOptString(data, 'description', 2000)
+        && isOptString(data, 'veterinarian', 120)
+        && isOptString(data, 'clinicName', 120)
+        && isValidOptTimestamp(data, 'administeredAt')
+        && isValidOptTimestamp(data, 'nextDueAt')
+        && isValidOptUrl(data, 'attachmentUrl')
+        && (!('attachmentPath' in data) || data.attachmentPath == null || data.attachmentPath == ''
+          || startsWithPathPrefix(data.attachmentPath, 'organizations/' + data.organizationId + '/tutors/' + data.tutorId + '/dogs/'))
+        && isOptString(data, 'createdByUid', 128)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidTrainingPlan(data) {
+      return hasOnlyAllowedFields(data, [
+          'organizationId', 'tutorId', 'dogId', 'title', 'goalSummary',
+          'status', 'progressPercent', 'totalExercises', 'completedExercises',
+          'startDate', 'targetEndDate', 'notes', 'createdByUid',
+          'createdAt', 'updatedAt'
+        ])
+        && hasRequiredFields(data, ['organizationId', 'tutorId', 'dogId', 'title', 'status', 'createdAt', 'updatedAt'])
+        && isNonEmptyString(data.organizationId, 128)
+        && isNonEmptyString(data.tutorId, 128)
+        && isNonEmptyString(data.dogId, 128)
+        && isNonEmptyString(data.title, 160)
+        && isOptString(data, 'goalSummary', 1000)
+        && data.status in ['draft', 'active', 'paused', 'completed', 'archived']
+        && isValidOptNumber(data, 'progressPercent', 0, 100)
+        && isValidOptInt(data, 'totalExercises', 0, 500)
+        && isValidOptInt(data, 'completedExercises', 0, 500)
+        && isValidOptTimestamp(data, 'startDate')
+        && isValidOptTimestamp(data, 'targetEndDate')
+        && isOptString(data, 'notes', 2000)
+        && isOptString(data, 'createdByUid', 128)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPlanExercise(data) {
+      return hasOnlyAllowedFields(data, [
+          'organizationId', 'tutorId', 'dogId', 'planId', 'exerciseId',
+          'title', 'instructions', 'orderIndex', 'targetReps', 'completedReps',
+          'frequencyLabel', 'status', 'createdByUid', 'createdAt', 'updatedAt'
+        ])
+        && hasRequiredFields(data, [
+          'organizationId', 'tutorId', 'dogId', 'planId', 'exerciseId',
+          'orderIndex', 'status', 'createdAt', 'updatedAt'
+        ])
+        && isNonEmptyString(data.organizationId, 128)
+        && isNonEmptyString(data.tutorId, 128)
+        && isNonEmptyString(data.dogId, 128)
+        && isNonEmptyString(data.planId, 128)
+        && isNonEmptyString(data.exerciseId, 128)
+        && isOptString(data, 'title', 160)
+        && isOptString(data, 'instructions', 2000)
+        && data.orderIndex is int && data.orderIndex >= 0 && data.orderIndex <= 500
+        && isValidOptInt(data, 'targetReps', 1, 100)
+        && isValidOptInt(data, 'completedReps', 0, 1000)
+        && isOptString(data, 'frequencyLabel', 80)
+        && data.status in ['pending', 'in_progress', 'mastered', 'archived']
+        && isOptString(data, 'createdByUid', 128)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidEvalScoreItem(item) {
+      return item is map
+        && item.get('criterionId', '') is string
+        && item.get('criterionId', '').size() > 0
+        && item.get('criterionId', '').size() <= 128
+        && item.get('score', 0) in [1, 2, 3, 4, 5];
+    }
+
+    function isValidEvalScoresList(scores) {
+      return scores is list
+        && scores.size() >= 1
+        && scores.size() <= 20
+        && isValidEvalScoreItem(scores[0])
+        && (scores.size() == 1 || isValidEvalScoreItem(scores[scores.size() - 1]));
+    }
+
+    function isValidEvalAttachmentItem(item, prefix) {
+      return item is map
+        && item.get('mediaType', '') in ['image', 'video']
+        && item.get('storagePath', '') is string
+        && item.get('storagePath', '').size() > prefix.size()
+        && item.get('storagePath', '').size() <= 500
+        && item.get('storagePath', '')[0:prefix.size()] == prefix
+        && !item.get('storagePath', '').matches('.*\\.\\..*');
+    }
+
+    function isValidEvalAttachments(arr, orgId, tutorId) {
+      let prefix = 'organizations/' + orgId + '/tutors/' + tutorId + '/evaluations/';
+      return arr is list
+        && arr.size() <= 10
+        && (arr.size() == 0 || isValidEvalAttachmentItem(arr[0], prefix))
+        && (arr.size() <= 1 || isValidEvalAttachmentItem(arr[arr.size() - 1], prefix));
+    }
+
+    function isValidEvaluation(data) {
+      return data.keys().hasOnly([
+          'organizationId', 'tutorId', 'dogId', 'templateId', 'templateName',
+          'overallScore', 'scores', 'summary', 'recommendations',
+          'attachments', 'evaluatedAt', 'evaluatorUid', 'evaluatorName', 'createdAt'
+        ])
+        && data.keys().hasAll([
+          'organizationId', 'tutorId', 'dogId', 'overallScore',
+          'scores', 'evaluatedAt', 'evaluatorUid', 'createdAt'
+        ])
+        && data.tutorId is string
+        && data.dogId is string
+        && data.overallScore is number
+        && data.overallScore >= 1
+        && data.overallScore <= 5
+        && data.evaluatedAt is timestamp
+        && (!('summary' in data) || data.summary == null
+          || (data.summary is string && data.summary.size() <= 3000))
+        && (!('recommendations' in data) || data.recommendations == null
+          || (data.recommendations is string && data.recommendations.size() <= 3000))
+        && isValidEvalScoresList(data.scores)
+        && (!('attachments' in data) || data.attachments == null
+          || isValidEvalAttachments(data.attachments, data.organizationId, data.tutorId));
+    }
+
+    function isValidEvaluationTemplate(data) {
+      return hasOnlyAllowedFields(data, [
+          'organizationId', 'name', 'description', 'criteriaIds',
+          'isDefault', 'isActive', 'createdByUid', 'createdAt', 'updatedAt'
+        ])
+        && hasRequiredFields(data, ['organizationId', 'name', 'isActive', 'createdAt', 'updatedAt'])
+        && isNonEmptyString(data.organizationId, 128)
+        && isNonEmptyString(data.name, 120)
+        && isOptString(data, 'description', 1000)
+        && isOptStringList(data, 'criteriaIds', 20, 128)
+        && isValidOptBool(data, 'isDefault')
+        && data.isActive is bool
+        && isOptString(data, 'createdByUid', 128)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidEvaluationCriterion(data) {
+      return hasOnlyAllowedFields(data, [
+          'organizationId', 'templateId', 'name', 'description', 'category',
+          'orderIndex', 'minScore', 'maxScore', 'isActive', 'createdByUid',
+          'createdAt', 'updatedAt'
+        ])
+        && hasRequiredFields(data, ['organizationId', 'name', 'orderIndex', 'isActive', 'createdAt', 'updatedAt'])
+        && isNonEmptyString(data.organizationId, 128)
+        && isOptString(data, 'templateId', 128)
+        && isNonEmptyString(data.name, 120)
+        && isOptString(data, 'description', 500)
+        && isOptString(data, 'category', 80)
+        && data.orderIndex is int && data.orderIndex >= 0 && data.orderIndex <= 200
+        && (!('minScore' in data) || data.minScore == null || data.minScore == 1)
+        && (!('maxScore' in data) || data.maxScore == null || data.maxScore == 5)
+        && data.isActive is bool
+        && isOptString(data, 'createdByUid', 128)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidExerciseCategory(data) {
+      return hasOnlyAllowedFields(data, [
+          'organizationId', 'name', 'description', 'color', 'icon',
+          'orderIndex', 'isActive', 'createdByUid', 'createdAt', 'updatedAt'
+        ])
+        && hasRequiredFields(data, ['organizationId', 'name', 'isActive', 'createdAt', 'updatedAt'])
+        && isNonEmptyString(data.organizationId, 128)
+        && isNonEmptyString(data.name, 80)
+        && isOptString(data, 'description', 500)
+        && isOptString(data, 'color', 32)
+        && isOptString(data, 'icon', 40)
+        && isValidOptInt(data, 'orderIndex', 0, 500)
+        && data.isActive is bool
+        && isOptString(data, 'createdByUid', 128)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidExercise(data) {
+      return hasOnlyAllowedFields(data, [
+          'organizationId', 'categoryId', 'title', 'summary', 'instructions',
+          'difficulty', 'durationMinutes', 'imageUrl', 'imagePath',
+          'videoUrl', 'videoPath', 'steps', 'tags', 'isActive',
+          'createdByUid', 'createdAt', 'updatedAt'
+        ])
+        && hasRequiredFields(data, ['organizationId', 'categoryId', 'title', 'isActive', 'createdAt', 'updatedAt'])
+        && isNonEmptyString(data.organizationId, 128)
+        && isNonEmptyString(data.categoryId, 128)
+        && isNonEmptyString(data.title, 160)
+        && isOptString(data, 'summary', 500)
+        && isOptString(data, 'instructions', 4000)
+        && (!('difficulty' in data) || data.difficulty == null || data.difficulty in ['beginner', 'intermediate', 'advanced'])
+        && isValidOptInt(data, 'durationMinutes', 1, 240)
+        && isValidOptUrl(data, 'imageUrl')
+        && isValidOptOrgPath(data, 'imagePath', data.organizationId)
+        && isValidOptUrl(data, 'videoUrl')
+        && isValidOptOrgPath(data, 'videoPath', data.organizationId)
+        && isOptStringList(data, 'steps', 15, 300)
+        && isOptStringList(data, 'tags', 10, 40)
+        && data.isActive is bool
+        && isOptString(data, 'createdByUid', 128)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidService(data) {
+      return hasOnlyAllowedFields(data, [
+          'organizationId', 'name', 'description', 'modality', 'durationMinutes',
+          'priceCents', 'currency', 'imageUrl', 'imagePath', 'isActive',
+          'allowTutorRequest', 'createdByUid', 'createdAt', 'updatedAt'
+        ])
+        && hasRequiredFields(data, ['organizationId', 'name', 'modality', 'durationMinutes', 'isActive', 'createdAt', 'updatedAt'])
+        && isNonEmptyString(data.organizationId, 128)
+        && isNonEmptyString(data.name, 140)
+        && isOptString(data, 'description', 2000)
+        && data.modality in ['in_person', 'online', 'hybrid']
+        && data.durationMinutes is int && data.durationMinutes >= 15 && data.durationMinutes <= 480
+        && isValidOptInt(data, 'priceCents', 0, 10000000)
+        && (!('currency' in data) || data.currency == null || data.currency in ['BRL', 'USD', 'EUR'])
+        && isValidOptUrl(data, 'imageUrl')
+        && isValidOptOrgPath(data, 'imagePath', data.organizationId)
+        && data.isActive is bool
+        && isValidOptBool(data, 'allowTutorRequest')
+        && isOptString(data, 'createdByUid', 128)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidExerciseCompletion(data) {
+      return hasOnlyAllowedFields(data, [
+          'organizationId', 'tutorId', 'dogId', 'planId', 'planExerciseId',
+          'exerciseId', 'recordedByUid', 'recordedByRole', 'notes',
+          'durationMinutes', 'rating', 'completedAt', 'createdAt'
+        ])
+        && hasRequiredFields(data, [
+          'organizationId', 'tutorId', 'dogId', 'planId', 'planExerciseId',
+          'recordedByUid', 'completedAt', 'createdAt'
+        ])
+        && isNonEmptyString(data.organizationId, 128)
+        && isNonEmptyString(data.tutorId, 128)
+        && isNonEmptyString(data.dogId, 128)
+        && isNonEmptyString(data.planId, 128)
+        && isNonEmptyString(data.planExerciseId, 128)
+        && isOptString(data, 'exerciseId', 128)
+        && isNonEmptyString(data.recordedByUid, 128)
+        && (!('recordedByRole' in data) || data.recordedByRole == null || data.recordedByRole in ['owner', 'trainer', 'tutor'])
+        && isOptString(data, 'notes', 1000)
+        && isValidOptInt(data, 'durationMinutes', 1, 240)
+        && isValidOptInt(data, 'rating', 1, 5)
+        && data.completedAt is timestamp
+        && data.createdAt is timestamp;
+    }
+
+    function isValidTask(data) {
+      return hasOnlyAllowedFields(data, [
+          'organizationId', 'title', 'description', 'instructions', 'category',
+          'recurrence', 'requiresProof', 'estimatedMinutes', 'isActive',
+          'createdByUid', 'createdAt', 'updatedAt'
+        ])
+        && hasRequiredFields(data, ['organizationId', 'title', 'isActive', 'createdAt', 'updatedAt'])
+        && isNonEmptyString(data.organizationId, 128)
+        && isNonEmptyString(data.title, 160)
+        && isOptString(data, 'description', 1000)
+        && isOptString(data, 'instructions', 3000)
+        && isOptString(data, 'category', 80)
+        && (!('recurrence' in data) || data.recurrence == null || data.recurrence in ['once', 'daily', 'weekly', 'custom'])
+        && isValidOptBool(data, 'requiresProof')
+        && isValidOptInt(data, 'estimatedMinutes', 1, 240)
+        && data.isActive is bool
+        && isOptString(data, 'createdByUid', 128)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidTaskAssignment(data) {
+      return hasOnlyAllowedFields(data, [
+          'organizationId', 'tutorId', 'dogId', 'taskId', 'title',
+          'instructions', 'recurrence', 'requiresProof', 'status', 'dueAt',
+          'startedAt', 'submittedAt', 'reviewedAt', 'reviewedByUid',
+          'reviewNotes', 'assignedByUid', 'createdByUid', 'createdAt', 'updatedAt'
+        ])
+        && hasRequiredFields(data, ['organizationId', 'tutorId', 'dogId', 'title', 'status', 'dueAt', 'createdAt', 'updatedAt'])
+        && isNonEmptyString(data.organizationId, 128)
+        && isNonEmptyString(data.tutorId, 128)
+        && isNonEmptyString(data.dogId, 128)
+        && isOptString(data, 'taskId', 128)
+        && isNonEmptyString(data.title, 160)
+        && isOptString(data, 'instructions', 3000)
+        && (!('recurrence' in data) || data.recurrence == null || data.recurrence in ['once', 'daily', 'weekly', 'custom'])
+        && isValidOptBool(data, 'requiresProof')
+        && data.status in ['pending', 'in_progress', 'submitted', 'approved', 'needs_revision', 'cancelled']
+        && data.dueAt is timestamp
+        && isValidOptTimestamp(data, 'startedAt')
+        && isValidOptTimestamp(data, 'submittedAt')
+        && isValidOptTimestamp(data, 'reviewedAt')
+        && isOptString(data, 'reviewedByUid', 128)
+        && isOptString(data, 'reviewNotes', 2000)
+        && isOptString(data, 'assignedByUid', 128)
+        && isOptString(data, 'createdByUid', 128)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidTaskSubmission(data) {
+      return hasOnlyAllowedFields(data, [
+          'organizationId', 'tutorId', 'dogId', 'assignmentId',
+          'submittedByUid', 'notes', 'mediaType', 'mediaUrl', 'mediaPath',
+          'reviewStatus', 'feedback', 'reviewedByUid', 'reviewedAt',
+          'createdAt', 'updatedAt'
+        ])
+        && hasRequiredFields(data, [
+          'organizationId', 'tutorId', 'dogId', 'assignmentId',
+          'submittedByUid', 'reviewStatus', 'createdAt', 'updatedAt'
+        ])
+        && isNonEmptyString(data.organizationId, 128)
+        && isNonEmptyString(data.tutorId, 128)
+        && isNonEmptyString(data.dogId, 128)
+        && isNonEmptyString(data.assignmentId, 128)
+        && isNonEmptyString(data.submittedByUid, 128)
+        && isOptString(data, 'notes', 2000)
+        && (!('mediaType' in data) || data.mediaType == null || data.mediaType in ['image', 'video', 'none'])
+        && isValidOptUrl(data, 'mediaUrl')
+        && (!('mediaPath' in data) || data.mediaPath == null || data.mediaPath == ''
+          || startsWithPathPrefix(data.mediaPath, 'organizations/' + data.organizationId + '/tutors/' + data.tutorId + '/tasks/' + data.assignmentId + '/'))
+        && data.reviewStatus in ['pending', 'approved', 'needs_revision']
+        && isOptString(data, 'feedback', 2000)
+        && isOptString(data, 'reviewedByUid', 128)
+        && isValidOptTimestamp(data, 'reviewedAt')
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidServiceAssignment(data) {
+      return hasOnlyAllowedFields(data, [
+          'organizationId', 'tutorId', 'dogId', 'serviceId', 'serviceName',
+          'modality', 'status', 'notes', 'staffNotes', 'requestedByUid',
+          'priceCents', 'createdAt', 'updatedAt'
+        ])
+        && hasRequiredFields(data, ['organizationId', 'tutorId', 'serviceId', 'status', 'createdAt', 'updatedAt'])
+        && isNonEmptyString(data.organizationId, 128)
+        && isNonEmptyString(data.tutorId, 128)
+        && isOptString(data, 'dogId', 128)
+        && isNonEmptyString(data.serviceId, 128)
+        && isOptString(data, 'serviceName', 140)
+        && (!('modality' in data) || data.modality == null || data.modality in ['in_person', 'online', 'hybrid'])
+        && data.status in ['requested', 'approved', 'active', 'completed', 'rejected', 'cancelled']
+        && isOptString(data, 'notes', 1500)
+        && isOptString(data, 'staffNotes', 1500)
+        && isOptString(data, 'requestedByUid', 128)
+        && isValidOptInt(data, 'priceCents', 0, 10000000)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAvailabilityRule(data) {
+      return hasOnlyAllowedFields(data, [
+          'organizationId', 'trainerUid', 'dayOfWeek', 'startTime', 'endTime',
+          'slotDurationMinutes', 'bufferMinutes', 'modalities', 'isActive',
+          'validFrom', 'validUntil', 'createdByUid', 'createdAt', 'updatedAt'
+        ])
+        && hasRequiredFields(data, [
+          'organizationId', 'dayOfWeek', 'startTime', 'endTime',
+          'slotDurationMinutes', 'isActive', 'createdAt', 'updatedAt'
+        ])
+        && isNonEmptyString(data.organizationId, 128)
+        && isOptString(data, 'trainerUid', 128)
+        && data.dayOfWeek is int && data.dayOfWeek >= 0 && data.dayOfWeek <= 6
+        && isValidTimeHHMM(data.startTime)
+        && isValidTimeHHMM(data.endTime)
+        && data.endTime > data.startTime
+        && data.slotDurationMinutes is int && data.slotDurationMinutes >= 15 && data.slotDurationMinutes <= 480
+        && isValidOptInt(data, 'bufferMinutes', 0, 120)
+        && (!('modalities' in data) || data.modalities == null || isValidModalities(data.modalities))
+        && data.isActive is bool
+        && (data.get('validFrom', null) == null
+          || (data.validFrom is string && data.validFrom.size() == 10 && data.validFrom.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')))
+        && (data.get('validUntil', null) == null
+          || (data.validUntil is string && data.validUntil.size() == 10 && data.validUntil.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')))
+        && isOptString(data, 'createdByUid', 128)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidBlockedDate(data) {
+      return hasOnlyAllowedFields(data, [
+          'organizationId', 'trainerUid', 'date', 'startAt', 'endAt',
+          'allDay', 'reason', 'createdByUid', 'createdAt', 'updatedAt'
+        ])
+        && hasRequiredFields(data, ['organizationId', 'allDay', 'createdAt', 'updatedAt'])
+        && isNonEmptyString(data.organizationId, 128)
+        && isOptString(data, 'trainerUid', 128)
+        && (!('date' in data) || data.date == null
+          || (data.date is string && data.date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')))
+        && isValidOptTimestamp(data, 'startAt')
+        && isValidOptTimestamp(data, 'endAt')
+        && (!('startAt' in data) || !('endAt' in data) || data.startAt == null || data.endAt == null
+          || data.endAt > data.startAt)
+        && data.allDay is bool
+        && isOptString(data, 'reason', 300)
+        && isOptString(data, 'createdByUid', 128)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAppointment(data) {
+      return hasOnlyAllowedFields(data, [
+          'organizationId', 'tutorId', 'dogId', 'serviceId', 'trainerUid',
+          'modality', 'status', 'startAt', 'endAt', 'timezone',
+          'locationNotes', 'meetingUrl', 'tutorNotes', 'staffNotes',
+          'cancelReason', 'cancelledByUid', 'slotLockId',
+          'recurrenceGroupId', 'requestedStartAt', 'requestedEndAt',
+          'rescheduleReason', 'rescheduleRequestedBy',
+          'createdByUid', 'createdAt', 'updatedAt'
+        ])
+        && hasRequiredFields(data, [
+          'organizationId', 'tutorId', 'dogId', 'modality', 'status',
+          'startAt', 'endAt', 'createdByUid', 'createdAt', 'updatedAt'
+        ])
+        && isNonEmptyString(data.organizationId, 128)
+        && isNonEmptyString(data.tutorId, 128)
+        && isNonEmptyString(data.dogId, 128)
+        && isOptString(data, 'serviceId', 128)
+        && isOptString(data, 'trainerUid', 128)
+        && data.modality in ['in_person', 'online']
+        && data.status in ['pending', 'confirmed', 'reschedule_requested', 'completed', 'cancelled', 'rejected', 'no_show']
+        && data.startAt is timestamp
+        && data.endAt is timestamp
+        && data.endAt > data.startAt
+        && data.endAt <= data.startAt + duration.value(8, 'h')
+        && isOptString(data, 'timezone', 64)
+        && isOptString(data, 'locationNotes', 500)
+        && isValidOptUrl(data, 'meetingUrl')
+        && isOptString(data, 'tutorNotes', 1000)
+        && isOptString(data, 'staffNotes', 2000)
+        && isOptString(data, 'cancelReason', 500)
+        && isOptString(data, 'cancelledByUid', 128)
+        && isOptString(data, 'slotLockId', 160)
+        && isOptString(data, 'recurrenceGroupId', 128)
+        && isValidOptTimestamp(data, 'requestedStartAt')
+        && isValidOptTimestamp(data, 'requestedEndAt')
+        && (data.get('requestedStartAt', null) == null || data.get('requestedEndAt', null) == null
+          || data.requestedEndAt > data.requestedStartAt)
+        && isOptString(data, 'rescheduleReason', 500)
+        && (data.get('rescheduleRequestedBy', null) == null
+          || (data.rescheduleRequestedBy is string && data.rescheduleRequestedBy in ['tutor', 'staff']))
+        && isNonEmptyString(data.createdByUid, 128)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidTrainerReview(data, reviewId) {
+      return hasOnlyAllowedFields(data, [
+          'organizationId', 'tutorId', 'appointmentId', 'trainerUid',
+          'serviceId', 'overallRating', 'punctualityRating', 'clarityRating',
+          'careRating', 'comment', 'wouldRecommend', 'createdByUid', 'createdAt'
+        ])
+        && hasRequiredFields(data, [
+          'organizationId', 'tutorId', 'appointmentId', 'overallRating',
+          'createdByUid', 'createdAt'
+        ])
+        && isNonEmptyString(data.organizationId, 128)
+        && isNonEmptyString(data.tutorId, 128)
+        && data.appointmentId == reviewId
+        && isOptString(data, 'trainerUid', 128)
+        && isOptString(data, 'serviceId', 128)
+        && data.overallRating is int && data.overallRating >= 1 && data.overallRating <= 5
+        && isValidOptInt(data, 'punctualityRating', 1, 5)
+        && isValidOptInt(data, 'clarityRating', 1, 5)
+        && isValidOptInt(data, 'careRating', 1, 5)
+        && isOptString(data, 'comment', 2000)
+        && isValidOptBool(data, 'wouldRecommend')
+        && isNonEmptyString(data.createdByUid, 128)
+        && data.createdAt is timestamp;
+    }
+
+    function isValidReviewResponse(data) {
+      return hasOnlyAllowedFields(data, [
+          'organizationId', 'tutorId', 'reviewId', 'responderUid',
+          'responderName', 'message', 'createdAt', 'updatedAt'
+        ])
+        && hasRequiredFields(data, [
+          'organizationId', 'tutorId', 'reviewId', 'responderUid',
+          'message', 'createdAt', 'updatedAt'
+        ])
+        && isNonEmptyString(data.organizationId, 128)
+        && isNonEmptyString(data.tutorId, 128)
+        && isNonEmptyString(data.reviewId, 128)
+        && isNonEmptyString(data.responderUid, 128)
+        && isOptString(data, 'responderName', 120)
+        && isNonEmptyString(data.message, 2000)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidReviewReport(data) {
+      return hasOnlyAllowedFields(data, [
+          'organizationId', 'reviewId', 'reportedByUid', 'reason', 'details',
+          'status', 'resolutionNotes', 'resolvedByUid', 'resolvedAt',
+          'createdAt', 'updatedAt'
+        ])
+        && hasRequiredFields(data, [
+          'organizationId', 'reviewId', 'reportedByUid', 'reason',
+          'status', 'createdAt', 'updatedAt'
+        ])
+        && isNonEmptyString(data.organizationId, 128)
+        && isNonEmptyString(data.reviewId, 128)
+        && isNonEmptyString(data.reportedByUid, 128)
+        && data.reason in ['spam', 'offensive', 'off_topic', 'harassment', 'inaccurate', 'other']
+        && isOptString(data, 'details', 1500)
+        && data.status in ['open', 'under_review', 'resolved', 'dismissed']
+        && isOptString(data, 'resolutionNotes', 1500)
+        && isOptString(data, 'resolvedByUid', 128)
+        && isValidOptTimestamp(data, 'resolvedAt')
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidVideoSubmission(data) {
+      return hasOnlyAllowedFields(data, [
+          'organizationId', 'tutorId', 'dogId', 'exerciseId', 'assignmentId',
+          'title', 'tutorNotes', 'storagePath', 'videoUrl', 'thumbnailUrl',
+          'durationSeconds', 'fileSizeBytes', 'mimeType', 'status',
+          'trainerFeedback', 'reviewedByUid', 'reviewedAt', 'uploadedByUid',
+          'createdAt', 'updatedAt'
+        ])
+        && hasRequiredFields(data, [
+          'organizationId', 'tutorId', 'dogId', 'title', 'storagePath',
+          'status', 'uploadedByUid', 'createdAt', 'updatedAt'
+        ])
+        && isNonEmptyString(data.organizationId, 128)
+        && isNonEmptyString(data.tutorId, 128)
+        && isNonEmptyString(data.dogId, 128)
+        && isOptString(data, 'exerciseId', 128)
+        && isOptString(data, 'assignmentId', 128)
+        && isNonEmptyString(data.title, 160)
+        && isOptString(data, 'tutorNotes', 2000)
+        && startsWithPathPrefix(data.storagePath, 'organizations/' + data.organizationId + '/tutors/' + data.tutorId + '/videos/')
+        && isValidOptUrl(data, 'videoUrl')
+        && isValidOptUrl(data, 'thumbnailUrl')
+        && isValidOptInt(data, 'durationSeconds', 1, 1800)
+        && isValidOptInt(data, 'fileSizeBytes', 1, 104857600)
+        && (!('mimeType' in data) || data.mimeType == null || data.mimeType in ['video/mp4', 'video/quicktime', 'video/webm'])
+        && data.status in ['awaiting_review', 'in_review', 'reviewed', 'archived']
+        && isOptString(data, 'trainerFeedback', 3000)
+        && isOptString(data, 'reviewedByUid', 128)
+        && isValidOptTimestamp(data, 'reviewedAt')
+        && isNonEmptyString(data.uploadedByUid, 128)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidNotification(data) {
+      return hasOnlyAllowedFields(data, [
+          'organizationId', 'userId', 'type', 'title', 'body', 'link',
+          'entityType', 'entityId', 'read', 'readAt', 'createdAt', 'updatedAt'
+        ])
+        && hasRequiredFields(data, ['organizationId', 'userId', 'type', 'title', 'read', 'createdAt'])
+        && isNonEmptyString(data.organizationId, 128)
+        && isNonEmptyString(data.userId, 128)
+        && isNonEmptyString(data.type, 64)
+        && isNonEmptyString(data.title, 200)
+        && isOptString(data, 'body', 1000)
+        && isOptString(data, 'link', 300)
+        && isOptString(data, 'entityType', 64)
+        && isOptString(data, 'entityId', 128)
+        && data.read is bool
+        && isValidOptTimestamp(data, 'readAt')
+        && data.createdAt is timestamp
+        && isValidOptTimestamp(data, 'updatedAt');
+    }
+
+    function isValidNotificationPreferences(data, userId) {
+      return hasOnlyAllowedFields(data, [
+          'organizationId', 'userId', 'emailEnabled', 'pushEnabled',
+          'inAppEnabled', 'appointmentReminders', 'taskReminders',
+          'videoFeedbackAlerts', 'reviewAlerts', 'quietHoursStart',
+          'quietHoursEnd', 'createdAt', 'updatedAt'
+        ])
+        && hasRequiredFields(data, [
+          'organizationId', 'userId', 'emailEnabled', 'pushEnabled',
+          'inAppEnabled', 'updatedAt'
+        ])
+        && isNonEmptyString(data.organizationId, 128)
+        && data.userId == userId
+        && data.emailEnabled is bool
+        && data.pushEnabled is bool
+        && data.inAppEnabled is bool
+        && isValidOptBool(data, 'appointmentReminders')
+        && isValidOptBool(data, 'taskReminders')
+        && isValidOptBool(data, 'videoFeedbackAlerts')
+        && isValidOptBool(data, 'reviewAlerts')
+        && isValidOptTimeHHMM(data, 'quietHoursStart')
+        && isValidOptTimeHHMM(data, 'quietHoursEnd')
+        && isValidOptTimestamp(data, 'createdAt')
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPushSubscription(data) {
+      return hasOnlyAllowedFields(data, [
+          'organizationId', 'userId', 'endpoint', 'token', 'platform',
+          'userAgent', 'p256dh', 'auth', 'isActive', 'createdAt', 'updatedAt'
+        ])
+        && hasRequiredFields(data, ['organizationId', 'userId', 'platform', 'isActive', 'createdAt', 'updatedAt'])
+        && isNonEmptyString(data.organizationId, 128)
+        && isNonEmptyString(data.userId, 128)
+        && isValidOptUrl(data, 'endpoint')
+        && isOptString(data, 'token', 1000)
+        && (('endpoint' in data && data.endpoint is string && data.endpoint.size() > 0)
+          || ('token' in data && data.token is string && data.token.size() > 0))
+        && data.platform in ['web', 'android', 'ios']
+        && isOptString(data, 'userAgent', 400)
+        && isOptString(data, 'p256dh', 300)
+        && isOptString(data, 'auth', 200)
+        && data.isActive is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // =========================================================================
+    // Collection Rules (All 33 Collections + Default-Deny Catch-All)
+    // =========================================================================
+
+    // 1. organizations
+    match /organizations/{orgId} {
+      allow read: if hasOrg(orgId);
+      allow create: if false;
+      allow update: if isOwner(orgId)
+        && resource != null
+        && affectedKeysOnly([
+          'name', 'tradeName', 'tagline', 'description', 'email', 'phone',
+          'whatsapp', 'address', 'city', 'state', 'zipCode', 'timezone',
+          'logoUrl', 'logoPath', 'primaryColor', 'secondaryColor',
+          'bookingSettings', 'notificationSettings', 'updatedAt'
+        ])
+        && isRecent(request.resource.data.get('updatedAt', null))
+        && isValidOrganization(request.resource.data, orgId);
+      allow delete: if false;
+    }
+
+    // 2. profiles
+    match /profiles/{userId} {
+      allow read: if isSignedIn()
+        && (request.auth.uid == userId || isStaff(resource.data.defaultOrganizationId));
+      allow create: if isSignedIn()
+        && request.auth.uid == userId
+        && request.auth.token.get('email', '') != ''
+        && request.resource.data.get('email', '') == request.auth.token.get('email', '')
+        && request.auth.token.get('orgId', '') != ''
+        && request.resource.data.get('defaultOrganizationId', '') == request.auth.token.get('orgId', '')
+        && (!('createdAt' in request.resource.data) || isRecent(request.resource.data.createdAt))
+        && isRecent(request.resource.data.get('updatedAt', null))
+        && isValidProfile(request.resource.data, userId);
+      allow update: if isSignedIn()
+        && request.auth.uid == userId
+        && resource != null
+        && affectedKeysOnly(['displayName', 'phone', 'photoUrl', 'updatedAt'])
+        && areImmutableFieldsUnchanged(['uid', 'email', 'defaultOrganizationId', 'createdAt'])
+        && isRecent(request.resource.data.get('updatedAt', null))
+        && isValidProfile(request.resource.data, userId);
+      allow delete: if false;
+    }
+
+    // 3. organizationMembers (Admin SDK / Cloud Functions only — zero privilege escalation)
+    match /organizationMembers/{memberId} {
+      allow read: if isSignedIn()
+        && (resource.data.userId == request.auth.uid || isStaff(resource.data.organizationId));
+      allow create, update, delete: if false;
+    }
+
+    // 4. tutors
+    match /tutors/{tutorId} {
+      allow read: if isStaff(resource.data.organizationId)
+        || (hasOrg(resource.data.organizationId)
+          && (isTutorOwner(resource.data.organizationId, tutorId)
+            || resource.data.userId == request.auth.uid));
+      allow create: if isSignedIn()
+        && isStaff(request.resource.data.get('organizationId', ''))
+        && request.resource.data.get('userId', null) == null
+        && request.resource.data.get('createdByUid', request.auth.uid) in [null, request.auth.uid]
+        && isRecent(request.resource.data.get('createdAt', null))
+        && isRecent(request.resource.data.get('updatedAt', null))
+        && isValidTutor(request.resource.data);
+      allow update: if isSignedIn()
+        && resource != null
+        && (
+          isStaff(resource.data.organizationId)
+          || (
+            (isTutorOwner(resource.data.organizationId, tutorId)
+              || (hasOrg(resource.data.organizationId)
+                && resource.data.get('userId', '') == request.auth.uid))
+            && affectedKeysOnly(['phone', 'whatsapp', 'address', 'updatedAt'])
+          )
+        )
+        && areImmutableFieldsUnchanged(['organizationId', 'userId', 'createdByUid', 'createdAt'])
+        && isRecent(request.resource.data.get('updatedAt', null))
+        && isValidTutor(request.resource.data);
+      allow delete: if false;
+    }
+
+    // 5. dogs
+    match /dogs/{dogId} {
+      allow read: if isStaff(resource.data.organizationId)
+        || isTutorOwner(resource.data.organizationId, resource.data.tutorId);
+      allow create: if isSignedIn()
+        && isStaff(request.resource.data.get('organizationId', ''))
+        && request.resource.data.get('createdByUid', request.auth.uid) in [null, request.auth.uid]
+        && isRecent(request.resource.data.get('createdAt', null))
+        && isRecent(request.resource.data.get('updatedAt', null))
+        && isValidDog(request.resource.data)
+        && tutorBelongsToOrg(request.resource.data.organizationId, request.resource.data.tutorId);
+      allow update: if isSignedIn()
+        && resource != null
+        && isStaff(resource.data.organizationId)
+        && areImmutableFieldsUnchanged(['organizationId', 'tutorId', 'createdByUid', 'createdAt'])
+        && isRecent(request.resource.data.get('updatedAt', null))
+        && isValidDog(request.resource.data);
+      allow delete: if false;
+    }
+
+    // 6. dogHealthRecords
+    match /dogHealthRecords/{recordId} {
+      allow read: if isStaff(resource.data.organizationId)
+        || isTutorOwner(resource.data.organizationId, resource.data.tutorId);
+      allow create: if isSignedIn()
+        && isStaff(request.resource.data.get('organizationId', ''))
+        && request.resource.data.get('createdByUid', request.auth.uid) in [null, request.auth.uid]
+        && isRecent(request.resource.data.get('createdAt', null))
+        && isRecent(request.resource.data.get('updatedAt', null))
+        && isValidDogHealthRecord(request.resource.data)
+        && dogBelongsToTutorAndOrg(
+          request.resource.data.organizationId,
+          request.resource.data.tutorId,
+          request.resource.data.dogId
+        );
+      allow update: if isSignedIn()
+        && resource != null
+        && isStaff(resource.data.organizationId)
+        && areImmutableFieldsUnchanged(['organizationId', 'tutorId', 'dogId', 'createdByUid', 'createdAt'])
+        && isRecent(request.resource.data.get('updatedAt', null))
+        && isValidDogHealthRecord(request.resource.data);
+      allow delete: if false;
+    }
+
+    // 7. trainingPlans
+    match /trainingPlans/{planId} {
+      allow read: if isStaff(resource.data.organizationId)
+        || isTutorOwner(resource.data.organizationId, resource.data.tutorId);
+      allow create: if isSignedIn()
+        && isStaff(request.resource.data.get('organizationId', ''))
+        && request.resource.data.get('createdByUid', request.auth.uid) in [null, request.auth.uid]
+        && isRecent(request.resource.data.get('createdAt', null))
+        && isRecent(request.resource.data.get('updatedAt', null))
+        && isValidTrainingPlan(request.resource.data)
+        && dogBelongsToTutorAndOrg(
+          request.resource.data.organizationId,
+          request.resource.data.tutorId,
+          request.resource.data.dogId
+        );
+      allow update: if isSignedIn()
+        && resource != null
+        && isStaff(resource.data.organizationId)
+        && areImmutableFieldsUnchanged(['organizationId', 'tutorId', 'dogId', 'createdByUid', 'createdAt'])
+        && isRecent(request.resource.data.get('updatedAt', null))
+        && isValidTrainingPlan(request.resource.data);
+      allow delete: if false;
+    }
+
+    // 8. planExercises
+    match /planExercises/{itemId} {
+      allow read: if isStaff(resource.data.organizationId)
+        || isTutorOwner(resource.data.organizationId, resource.data.tutorId);
+      allow create: if isSignedIn()
+        && isStaff(request.resource.data.get('organizationId', ''))
+        && request.resource.data.get('createdByUid', request.auth.uid) in [null, request.auth.uid]
+        && isRecent(request.resource.data.get('createdAt', null))
+        && isRecent(request.resource.data.get('updatedAt', null))
+        && isValidPlanExercise(request.resource.data)
+        && planBelongsToDogTutorOrg(
+          request.resource.data.organizationId,
+          request.resource.data.tutorId,
+          request.resource.data.dogId,
+          request.resource.data.planId
+        );
+      allow update: if isSignedIn()
+        && resource != null
+        && isStaff(resource.data.organizationId)
+        && areImmutableFieldsUnchanged(['organizationId', 'tutorId', 'dogId', 'planId', 'exerciseId', 'createdByUid', 'createdAt'])
+        && isRecent(request.resource.data.get('updatedAt', null))
+        && isValidPlanExercise(request.resource.data);
+      allow delete: if false;
+    }
+
+    // 9. evaluations (Historical evaluations are strictly immutable)
+    match /evaluations/{evalId} {
+      allow read: if isStaff(resource.data.organizationId)
+        || isTutorOwner(resource.data.organizationId, resource.data.tutorId);
+      allow create: if isSignedIn()
+        && isStaff(request.resource.data.get('organizationId', ''))
+        && request.resource.data.get('evaluatorUid', '') == request.auth.uid
+        && isRecent(request.resource.data.get('createdAt', null))
+        && isValidEvaluation(request.resource.data)
+        && dogBelongsToTutorAndOrg(
+          request.resource.data.organizationId,
+          request.resource.data.tutorId,
+          request.resource.data.dogId
+        );
+      allow update, delete: if false;
+    }
+
+    // 10. evaluationTemplates
+    match /evaluationTemplates/{templateId} {
+      allow read: if hasOrg(resource.data.organizationId);
+      allow create: if isSignedIn()
+        && isStaff(request.resource.data.get('organizationId', ''))
+        && request.resource.data.get('createdByUid', request.auth.uid) in [null, request.auth.uid]
+        && isRecent(request.resource.data.get('createdAt', null))
+        && isRecent(request.resource.data.get('updatedAt', null))
+        && isValidEvaluationTemplate(request.resource.data);
+      allow update: if isSignedIn()
+        && resource != null
+        && isStaff(resource.data.organizationId)
+        && areImmutableFieldsUnchanged(['organizationId', 'createdByUid', 'createdAt'])
+        && isRecent(request.resource.data.get('updatedAt', null))
+        && isValidEvaluationTemplate(request.resource.data);
+      allow delete: if false;
+    }
+
+    // 11. evaluationCriteria
+    match /evaluationCriteria/{criterionId} {
+      allow read: if hasOrg(resource.data.organizationId);
+      allow create: if isSignedIn()
+        && isStaff(request.resource.data.get('organizationId', ''))
+        && request.resource.data.get('createdByUid', request.auth.uid) in [null, request.auth.uid]
+        && isRecent(request.resource.data.get('createdAt', null))
+        && isRecent(request.resource.data.get('updatedAt', null))
+        && isValidEvaluationCriterion(request.resource.data);
+      allow update: if isSignedIn()
+        && resource != null
+        && isStaff(resource.data.organizationId)
+        && areImmutableFieldsUnchanged(['organizationId', 'createdByUid', 'createdAt'])
+        && isRecent(request.resource.data.get('updatedAt', null))
+        && isValidEvaluationCriterion(request.resource.data);
+      allow delete: if false;
+    }
+
+    // 12. exerciseCategories
+    match /exerciseCategories/{categoryId} {
+      allow read: if hasOrg(resource.data.organizationId);
+      allow create: if isSignedIn()
+        && isStaff(request.resource.data.get('organizationId', ''))
+        && request.resource.data.get('createdByUid', request.auth.uid) in [null, request.auth.uid]
+        && isRecent(request.resource.data.get('createdAt', null))
+        && isRecent(request.resource.data.get('updatedAt', null))
+        && isValidExerciseCategory(request.resource.data);
+      allow update: if isSignedIn()
+        && resource != null
+        && isStaff(resource.data.organizationId)
+        && areImmutableFieldsUnchanged(['organizationId', 'createdByUid', 'createdAt'])
+        && isRecent(request.resource.data.get('updatedAt', null))
+        && isValidExerciseCategory(request.resource.data);
+      allow delete: if false;
+    }
+
+    // 13. exercises
+    match /exercises/{exerciseId} {
+      allow read: if hasOrg(resource.data.organizationId);
+      allow create: if isSignedIn()
+        && isStaff(request.resource.data.get('organizationId', ''))
+        && request.resource.data.get('createdByUid', request.auth.uid) in [null, request.auth.uid]
+        && isRecent(request.resource.data.get('createdAt', null))
+        && isRecent(request.resource.data.get('updatedAt', null))
+        && isValidExercise(request.resource.data)
+        && categoryBelongsToOrg(request.resource.data.organizationId, request.resource.data.categoryId);
+      allow update: if isSignedIn()
+        && resource != null
+        && isStaff(resource.data.organizationId)
+        && areImmutableFieldsUnchanged(['organizationId', 'createdByUid', 'createdAt'])
+        && isRecent(request.resource.data.get('updatedAt', null))
+        && isValidExercise(request.resource.data)
+        && categoryBelongsToOrg(request.resource.data.organizationId, request.resource.data.categoryId);
+      allow delete: if false;
+    }
+
+    // 14. services
+    match /services/{serviceId} {
+      allow read: if hasOrg(resource.data.organizationId);
+      allow create: if isSignedIn()
+        && isStaff(request.resource.data.get('organizationId', ''))
+        && request.resource.data.get('createdByUid', request.auth.uid) in [null, request.auth.uid]
+        && isRecent(request.resource.data.get('createdAt', null))
+        && isRecent(request.resource.data.get('updatedAt', null))
+        && isValidService(request.resource.data);
+      allow update: if isSignedIn()
+        && resource != null
+        && isStaff(resource.data.organizationId)
+        && areImmutableFieldsUnchanged(['organizationId', 'createdByUid', 'createdAt'])
+        && isRecent(request.resource.data.get('updatedAt', null))
+        && isValidService(request.resource.data);
+      allow delete: if false;
+    }
+
+    // 15. exerciseCompletions (Append-only execution logs)
+    match /exerciseCompletions/{completionId} {
+      allow read: if isStaff(resource.data.organizationId)
+        || isTutorOwner(resource.data.organizationId, resource.data.tutorId);
+      allow create: if isSignedIn()
+        && (
+          isStaff(request.resource.data.get('organizationId', ''))
+          || isTutorOwner(
+            request.resource.data.get('organizationId', ''),
+            request.resource.data.get('tutorId', '')
+          )
+        )
+        && request.resource.data.get('recordedByUid', '') == request.auth.uid
+        && request.resource.data.get('recordedByRole', request.auth.token.get('role', '')) in [null, request.auth.token.get('role', '')]
+        && isRecent(request.resource.data.get('createdAt', null))
+        && isValidExerciseCompletion(request.resource.data)
+        && planExerciseMatchesContext(
+          request.resource.data.organizationId,
+          request.resource.data.tutorId,
+          request.resource.data.dogId,
+          request.resource.data.planId,
+          request.resource.data.planExerciseId
+        );
+      allow update, delete: if false;
+    }
+
+    // 16. tasks
+    match /tasks/{taskId} {
+      allow read: if hasOrg(resource.data.organizationId);
+      allow create: if isSignedIn()
+        && isStaff(request.resource.data.get('organizationId', ''))
+        && request.resource.data.get('createdByUid', request.auth.uid) in [null, request.auth.uid]
+        && isRecent(request.resource.data.get('createdAt', null))
+        && isRecent(request.resource.data.get('updatedAt', null))
+        && isValidTask(request.resource.data);
+      allow update: if isSignedIn()
+        && resource != null
+        && isStaff(resource.data.organizationId)
+        && areImmutableFieldsUnchanged(['organizationId', 'createdByUid', 'createdAt'])
+        && isRecent(request.resource.data.get('updatedAt', null))
+        && isValidTask(request.resource.data);
+      allow delete: if false;
+    }
+
+    // 17. taskAssignments
+    match /taskAssignments/{assignmentId} {
+      allow read: if isStaff(resource.data.organizationId)
+        || isTutorOwner(resource.data.organizationId, resource.data.tutorId);
+      allow create: if isSignedIn()
+        && isStaff(request.resource.data.get('organizationId', ''))
+        && request.resource.data.get('status', '') in ['pending', 'in_progress']
+        && request.resource.data.get('createdByUid', request.auth.uid) in [null, request.auth.uid]
+        && isRecent(request.resource.data.get('createdAt', null))
+        && isRecent(request.resource.data.get('updatedAt', null))
+        && isValidTaskAssignment(request.resource.data)
+        && dogBelongsToTutorAndOrg(
+          request.resource.data.organizationId,
+          request.resource.data.tutorId,
+          request.resource.data.dogId
+        );
+      allow update: if isSignedIn()
+        && resource != null
+        && (
+          isStaff(resource.data.organizationId)
+          || (
+            isTutorOwner(resource.data.organizationId, resource.data.tutorId)
+            && resource.data.status in ['pending', 'in_progress', 'needs_revision']
+            && affectedKeysOnly(['status', 'updatedAt', 'startedAt', 'submittedAt'])
+            && request.resource.data.get('status', '') in ['in_progress', 'submitted']
+            && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['startedAt'])
+              || isRecent(request.resource.data.get('startedAt', null)))
+            && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['submittedAt'])
+              || (request.resource.data.get('status', '') == 'submitted'
+                && isRecent(request.resource.data.get('submittedAt', null))))
+          )
+        )
+        && areImmutableFieldsUnchanged([
+          'organizationId', 'tutorId', 'dogId', 'taskId', 'assignedByUid', 'createdByUid', 'createdAt'
+        ])
+        && isRecent(request.resource.data.get('updatedAt', null))
+        && isValidTaskAssignment(request.resource.data);
+      allow delete: if false;
+    }
+
+    // 18. taskSubmissions
+    match /taskSubmissions/{submissionId} {
+      allow read: if isStaff(resource.data.organizationId)
+        || isTutorOwner(resource.data.organizationId, resource.data.tutorId);
+      allow create: if isSignedIn()
+        && (
+          isStaff(request.resource.data.get('organizationId', ''))
+          || (
+            isTutorOwner(
+              request.resource.data.get('organizationId', ''),
+              request.resource.data.get('tutorId', '')
+            )
+            && request.resource.data.get('reviewStatus', '') == 'pending'
+            && request.resource.data.get('feedback', null) == null
+            && request.resource.data.get('reviewedByUid', null) == null
+            && request.resource.data.get('reviewedAt', null) == null
+          )
+        )
+        && request.resource.data.get('submittedByUid', '') == request.auth.uid
+        && isRecent(request.resource.data.get('createdAt', null))
+        && isRecent(request.resource.data.get('updatedAt', null))
+        && isValidTaskSubmission(request.resource.data)
+        && taskAssignmentMatchesContext(
+          request.resource.data.organizationId,
+          request.resource.data.tutorId,
+          request.resource.data.dogId,
+          request.resource.data.assignmentId
+        );
+      allow update: if isSignedIn()
+        && resource != null
+        && isStaff(resource.data.organizationId)
+        && affectedKeysOnly(['reviewStatus', 'feedback', 'reviewedByUid', 'reviewedAt', 'updatedAt'])
+        && areImmutableFieldsUnchanged([
+          'organizationId', 'tutorId', 'dogId', 'assignmentId', 'submittedByUid',
+          'notes', 'mediaType', 'mediaUrl', 'mediaPath', 'createdAt'
+        ])
+        && (request.resource.data.get('reviewStatus', '') == 'pending'
+          || (request.resource.data.get('reviewedByUid', '') == request.auth.uid
+            && isRecent(request.resource.data.get('reviewedAt', null))))
+        && isRecent(request.resource.data.get('updatedAt', null))
+        && isValidTaskSubmission(request.resource.data);
+      allow delete: if false;
+    }
+
+    // 19. serviceAssignments
+    match /serviceAssignments/{assignmentId} {
+      allow read: if isStaff(resource.data.organizationId)
+        || isTutorOwner(resource.data.organizationId, resource.data.tutorId);
+      allow create: if isSignedIn()
+        && (
+          isStaff(request.resource.data.get('organizationId', ''))
+          || (
+            isTutorOwner(
+              request.resource.data.get('organizationId', ''),
+              request.resource.data.get('tutorId', '')
+            )
+            && request.resource.data.get('status', '') == 'requested'
+            && request.resource.data.get('requestedByUid', request.auth.uid) in [null, request.auth.uid]
+            && request.resource.data.get('staffNotes', null) == null
+            && request.resource.data.get('priceCents', null) == null
+          )
+        )
+        && isRecent(request.resource.data.get('createdAt', null))
+        && isRecent(request.resource.data.get('updatedAt', null))
+        && isValidServiceAssignment(request.resource.data)
+        && serviceBelongsToOrg(request.resource.data.organizationId, request.resource.data.serviceId)
+        && (request.resource.data.get('dogId', null) == null
+          || dogBelongsToTutorAndOrg(
+            request.resource.data.organizationId,
+            request.resource.data.tutorId,
+            request.resource.data.dogId
+          ));
+      allow update: if isSignedIn()
+        && resource != null
+        && isStaff(resource.data.organizationId)
+        && areImmutableFieldsUnchanged(['organizationId', 'tutorId', 'serviceId', 'requestedByUid', 'createdAt'])
+        && isRecent(request.resource.data.get('updatedAt', null))
+        && isValidServiceAssignment(request.resource.data);
+      allow delete: if false;
+    }
+
+    // 20. availabilityRules
+    match /availabilityRules/{ruleId} {
+      allow read: if hasOrg(resource.data.organizationId);
+      allow create: if isSignedIn()
+        && isStaff(request.resource.data.get('organizationId', ''))
+        && request.resource.data.get('createdByUid', request.auth.uid) in [null, request.auth.uid]
+        && isRecent(request.resource.data.get('createdAt', null))
+        && isRecent(request.resource.data.get('updatedAt', null))
+        && isValidAvailabilityRule(request.resource.data);
+      allow update: if isSignedIn()
+        && resource != null
+        && isStaff(resource.data.organizationId)
+        && areImmutableFieldsUnchanged(['organizationId', 'createdByUid', 'createdAt'])
+        && isRecent(request.resource.data.get('updatedAt', null))
+        && isValidAvailabilityRule(request.resource.data);
+      allow delete: if isSignedIn()
+        && resource != null
+        && isStaff(resource.data.organizationId);
+    }
+
+    // 21. blockedDates
+    match /blockedDates/{blockId} {
+      allow read: if hasOrg(resource.data.organizationId);
+      allow create: if isSignedIn()
+        && isStaff(request.resource.data.get('organizationId', ''))
+        && request.resource.data.get('createdByUid', request.auth.uid) in [null, request.auth.uid]
+        && isRecent(request.resource.data.get('createdAt', null))
+        && isRecent(request.resource.data.get('updatedAt', null))
+        && isValidBlockedDate(request.resource.data);
+      allow update: if isSignedIn()
+        && resource != null
+        && isStaff(resource.data.organizationId)
+        && areImmutableFieldsUnchanged(['organizationId', 'createdByUid', 'createdAt'])
+        && isRecent(request.resource.data.get('updatedAt', null))
+        && isValidBlockedDate(request.resource.data);
+      allow delete: if isSignedIn()
+        && resource != null
+        && isStaff(resource.data.organizationId);
+    }
+
+    // 22. appointments (Confirmations & slotLocks are server Admin SDK transaction only)
+    match /appointments/{appointmentId} {
+      allow read: if isStaff(resource.data.organizationId)
+        || isTutorOwner(resource.data.organizationId, resource.data.tutorId);
+      allow create: if isSignedIn()
+        && (
+          (
+            isTutorOwner(
+              request.resource.data.get('organizationId', ''),
+              request.resource.data.get('tutorId', '')
+            )
+            && request.resource.data.get('status', '') == 'pending'
+            && request.resource.data.get('startAt', null) is timestamp
+            && request.resource.data.startAt > request.time
+            && request.resource.data.get('staffNotes', null) == null
+          )
+          || (
+            isStaff(request.resource.data.get('organizationId', ''))
+            && request.resource.data.get('status', '') in ['pending', 'reschedule_requested']
+          )
+        )
+        && request.resource.data.get('createdByUid', '') == request.auth.uid
+        && request.resource.data.get('slotLockId', null) == null
+        && isRecent(request.resource.data.get('createdAt', null))
+        && isRecent(request.resource.data.get('updatedAt', null))
+        && isValidAppointment(request.resource.data)
+        && dogBelongsToTutorAndOrg(
+          request.resource.data.organizationId,
+          request.resource.data.tutorId,
+          request.resource.data.dogId
+        )
+        && (request.resource.data.get('serviceId', null) == null
+          || serviceBelongsToOrg(request.resource.data.organizationId, request.resource.data.serviceId));
+      allow update: if isSignedIn()
+        && resource != null
+        && (
+          (
+            isStaff(resource.data.organizationId)
+            && (
+              (
+                resource.data.status in ['pending', 'confirmed', 'reschedule_requested']
+                && request.resource.data.get('status', '') != 'confirmed'
+                && areImmutableFieldsUnchanged(['slotLockId'])
+                && (request.resource.data.get('status', '') != 'completed' || resource.data.status == 'confirmed')
+              )
+              || (
+                resource.data.status == 'confirmed'
+                && affectedKeysOnly(['staffNotes', 'locationNotes', 'meetingUrl', 'updatedAt'])
+              )
+              || (
+                resource.data.status == 'completed'
+                && affectedKeysOnly(['staffNotes', 'updatedAt'])
+              )
+            )
+          )
+          || (
+            isTutorOwner(resource.data.organizationId, resource.data.tutorId)
+            && resource.data.status in ['pending', 'confirmed', 'reschedule_requested']
+            && affectedKeysOnly(['status', 'cancelReason', 'updatedAt'])
+            && request.resource.data.get('status', '') == 'cancelled'
+          )
+        )
+        && areImmutableFieldsUnchanged(['organizationId', 'tutorId', 'dogId', 'createdByUid', 'createdAt'])
+        && isRecent(request.resource.data.get('updatedAt', null))
+        && isValidAppointment(request.resource.data);
+      allow delete: if false;
+    }
+
+    // 23. slotLocks (Admin SDK / Cloud Functions transaction only)
+    match /slotLocks/{lockId} {
+      allow read: if hasOrg(resource.data.organizationId);
+      allow create, update, delete: if false;
+    }
+
+    // 24. trainerReviews (Immutable; 1 review per completed appointment)
+    match /trainerReviews/{reviewId} {
+      allow read: if isStaff(resource.data.organizationId)
+        || isTutorOwner(resource.data.organizationId, resource.data.tutorId);
+      allow create: if isSignedIn()
+        && isTutorOwner(
+          request.resource.data.get('organizationId', ''),
+          request.resource.data.get('tutorId', '')
+        )
+        && request.resource.data.get('createdByUid', '') == request.auth.uid
+        && isRecent(request.resource.data.get('createdAt', null))
+        && isValidTrainerReview(request.resource.data, reviewId)
+        && completedAppointmentMatches(
+          request.resource.data.organizationId,
+          request.resource.data.tutorId,
+          reviewId
+        );
+      allow update, delete: if false;
+    }
+
+    // 25. reviewResponses
+    match /reviewResponses/{responseId} {
+      allow read: if isStaff(resource.data.organizationId)
+        || isTutorOwner(resource.data.organizationId, resource.data.tutorId);
+      allow create: if isSignedIn()
+        && isStaff(request.resource.data.get('organizationId', ''))
+        && request.resource.data.get('responderUid', '') == request.auth.uid
+        && isRecent(request.resource.data.get('createdAt', null))
+        && isRecent(request.resource.data.get('updatedAt', null))
+        && isValidReviewResponse(request.resource.data)
+        && reviewBelongsToTutorAndOrg(
+          request.resource.data.organizationId,
+          request.resource.data.tutorId,
+          request.resource.data.reviewId
+        );
+      allow update: if isSignedIn()
+        && resource != null
+        && isStaff(resource.data.organizationId)
+        && affectedKeysOnly(['message', 'responderName', 'updatedAt'])
+        && isRecent(request.resource.data.get('updatedAt', null))
+        && isValidReviewResponse(request.resource.data);
+      allow delete: if false;
+    }
+
+    // 26. reviewReports
+    match /reviewReports/{reportId} {
+      allow read: if isStaff(resource.data.organizationId);
+      allow create: if isSignedIn()
+        && isStaff(request.resource.data.get('organizationId', ''))
+        && request.resource.data.get('status', '') == 'open'
+        && request.resource.data.get('reportedByUid', '') == request.auth.uid
+        && request.resource.data.get('resolutionNotes', null) == null
+        && request.resource.data.get('resolvedByUid', null) == null
+        && request.resource.data.get('resolvedAt', null) == null
+        && isRecent(request.resource.data.get('createdAt', null))
+        && isRecent(request.resource.data.get('updatedAt', null))
+        && isValidReviewReport(request.resource.data)
+        && reviewBelongsToOrg(request.resource.data.organizationId, request.resource.data.reviewId);
+      allow update: if isSignedIn()
+        && resource != null
+        && isOwner(resource.data.organizationId)
+        && affectedKeysOnly(['status', 'resolutionNotes', 'resolvedByUid', 'resolvedAt', 'updatedAt'])
+        && (request.resource.data.get('status', '') in ['open', 'under_review']
+          || (request.resource.data.get('resolvedByUid', '') == request.auth.uid
+            && isRecent(request.resource.data.get('resolvedAt', null))))
+        && isRecent(request.resource.data.get('updatedAt', null))
+        && isValidReviewReport(request.resource.data);
+      allow delete: if false;
+    }
+
+    // 27. videoSubmissions
+    match /videoSubmissions/{submissionId} {
+      allow read: if isStaff(resource.data.organizationId)
+        || isTutorOwner(resource.data.organizationId, resource.data.tutorId);
+      allow create: if isSignedIn()
+        && (
+          (
+            isTutorOwner(
+              request.resource.data.get('organizationId', ''),
+              request.resource.data.get('tutorId', '')
+            )
+            && request.resource.data.get('status', '') == 'awaiting_review'
+            && request.resource.data.get('trainerFeedback', null) == null
+            && request.resource.data.get('reviewedByUid', null) == null
+            && request.resource.data.get('reviewedAt', null) == null
+          )
+          || (
+            isStaff(request.resource.data.get('organizationId', ''))
+            && request.resource.data.get('status', '') in ['awaiting_review', 'in_review', 'reviewed']
+          )
+        )
+        && request.resource.data.get('uploadedByUid', '') == request.auth.uid
+        && isRecent(request.resource.data.get('createdAt', null))
+        && isRecent(request.resource.data.get('updatedAt', null))
+        && isValidVideoSubmission(request.resource.data)
+        && dogBelongsToTutorAndOrg(
+          request.resource.data.organizationId,
+          request.resource.data.tutorId,
+          request.resource.data.dogId
+        )
+        && (request.resource.data.get('exerciseId', null) == null
+          || exerciseBelongsToOrg(request.resource.data.organizationId, request.resource.data.exerciseId))
+        && (request.resource.data.get('assignmentId', null) == null
+          || taskAssignmentMatchesContext(
+            request.resource.data.organizationId,
+            request.resource.data.tutorId,
+            request.resource.data.dogId,
+            request.resource.data.assignmentId
+          ));
+      allow update: if isSignedIn()
+        && resource != null
+        && isStaff(resource.data.organizationId)
+        && affectedKeysOnly(['status', 'trainerFeedback', 'reviewedByUid', 'reviewedAt', 'updatedAt'])
+        && (request.resource.data.get('status', '') in ['awaiting_review', 'in_review']
+          || (request.resource.data.get('reviewedByUid', '') == request.auth.uid
+            && isRecent(request.resource.data.get('reviewedAt', null))))
+        && isRecent(request.resource.data.get('updatedAt', null))
+        && isValidVideoSubmission(request.resource.data);
+      allow delete: if false;
+    }
+
+    // 28. notifications (Server-created; owning user can only mark as read)
+    match /notifications/{notificationId} {
+      allow read: if isSignedIn()
+        && resource.data.userId == request.auth.uid
+        && hasOrg(resource.data.organizationId);
+      allow create: if false;
+      allow update: if isSignedIn()
+        && resource != null
+        && resource.data.userId == request.auth.uid
+        && hasOrg(resource.data.organizationId)
+        && affectedKeysOnly(['read', 'readAt', 'updatedAt'])
+        && isValidNotification(request.resource.data);
+      allow delete: if false;
+    }
+
+    // 29. notificationPreferences
+    match /notificationPreferences/{userId} {
+      allow read: if isSignedIn()
+        && request.auth.uid == userId
+        && (resource == null || hasOrg(resource.data.organizationId));
+      allow create: if isSignedIn()
+        && request.auth.uid == userId
+        && hasOrg(request.resource.data.get('organizationId', ''))
+        && (!('createdAt' in request.resource.data) || isRecent(request.resource.data.createdAt))
+        && isRecent(request.resource.data.get('updatedAt', null))
+        && isValidNotificationPreferences(request.resource.data, userId);
+      allow update: if isSignedIn()
+        && request.auth.uid == userId
+        && resource != null
+        && hasOrg(resource.data.organizationId)
+        && areImmutableFieldsUnchanged(['organizationId', 'userId', 'createdAt'])
+        && isRecent(request.resource.data.get('updatedAt', null))
+        && isValidNotificationPreferences(request.resource.data, userId);
+      allow delete: if false;
+    }
+
+    // 30. pushSubscriptions
+    match /pushSubscriptions/{subId} {
+      allow read: if isSignedIn()
+        && resource.data.userId == request.auth.uid
+        && hasOrg(resource.data.organizationId);
+      allow create: if isSignedIn()
+        && request.resource.data.get('userId', '') == request.auth.uid
+        && hasOrg(request.resource.data.get('organizationId', ''))
+        && isRecent(request.resource.data.get('createdAt', null))
+        && isRecent(request.resource.data.get('updatedAt', null))
+        && isValidPushSubscription(request.resource.data);
+      allow update: if isSignedIn()
+        && resource != null
+        && resource.data.userId == request.auth.uid
+        && hasOrg(resource.data.organizationId)
+        && areImmutableFieldsUnchanged(['organizationId', 'userId', 'createdAt'])
+        && isRecent(request.resource.data.get('updatedAt', null))
+        && isValidPushSubscription(request.resource.data);
+      allow delete: if isSignedIn()
+        && resource != null
+        && resource.data.userId == request.auth.uid
+        && hasOrg(resource.data.organizationId);
+    }
+
+    // 31. automationExecutions (Server-only writes; owner read-only)
+    match /automationExecutions/{executionId} {
+      allow read: if isOwner(resource.data.organizationId);
+      allow create, update, delete: if false;
+    }
+
+    // 32. auditLogs (Server-only writes; owner read-only)
+    match /auditLogs/{logId} {
+      allow read: if isOwner(resource.data.organizationId);
+      allow create, update, delete: if false;
+    }
+
+    // 33. payments (Server-only writes; owner or owning tutor read-only)
+    match /payments/{paymentId} {
+      allow read: if isOwner(resource.data.organizationId)
+        || isTutorOwner(resource.data.organizationId, resource.data.tutorId);
+      allow create, update, delete: if false;
+    }
+
+    // =========================================================================
+    // Default-Deny Catch-All for Undeclared Collections & Subcollections
+    // =========================================================================
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
