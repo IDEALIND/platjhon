@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { SESSION_COOKIE_NAME, verifySessionCookieValue } from "@/lib/auth/session";
+
+const SESSION_COOKIE_NAME = "jdt_session";
 
 function applySecurityHeaders(response: NextResponse) {
   response.headers.set("X-Frame-Options", "DENY");
@@ -8,33 +9,20 @@ function applySecurityHeaders(response: NextResponse) {
   return response;
 }
 
-function isHttpsRequest(request: NextRequest): boolean {
-  const forwardedProto = request.headers.get("x-forwarded-proto");
-  if (forwardedProto) {
-    return forwardedProto.split(",")[0].trim().toLowerCase() === "https";
-  }
-  return request.nextUrl.protocol === "https:";
-}
-
-function redirectToLogin(request: NextRequest, pathname: string, clearCookie = false) {
+function redirectToLogin(request: NextRequest, pathname: string) {
   const loginUrl = new URL("/login", request.url);
   loginUrl.searchParams.set("next", pathname);
-  const response = NextResponse.redirect(loginUrl);
-  if (clearCookie) {
-    response.cookies.set({
-      name: SESSION_COOKIE_NAME,
-      value: "",
-      httpOnly: true,
-      sameSite: "lax",
-      secure: isHttpsRequest(request),
-      path: "/",
-      maxAge: 0,
-    });
-  }
-  return applySecurityHeaders(response);
+  return applySecurityHeaders(NextResponse.redirect(loginUrl));
 }
 
-export async function proxy(request: NextRequest) {
+/**
+ * Proxy leve (compatível com Vercel e Node.js):
+ * - Aplica headers de segurança em todas as rotas.
+ * - Redireciona acessos sem cookie de sessão em /admin/* e /tutor/* para /login.
+ * - A verificação criptográfica completa do cookie e RBAC ocorre nos Server Layouts
+ *   (requirePortalSession) e nas rotas /api/server/*.
+ */
+export function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;
   const sessionCookie = request.cookies.get(SESSION_COOKIE_NAME)?.value;
 
@@ -46,26 +34,7 @@ export async function proxy(request: NextRequest) {
   }
 
   if (!sessionCookie) {
-    return redirectToLogin(request, pathname, false);
-  }
-
-  const session = await verifySessionCookieValue(sessionCookie);
-  if (!session) {
-    return redirectToLogin(request, pathname, true);
-  }
-
-  if (!session.role || !session.orgId) {
-    return applySecurityHeaders(
-      NextResponse.redirect(new URL("/primeiro-acesso?vinculo=pendente", request.url))
-    );
-  }
-
-  if (isAdminRoute && session.role === "tutor") {
-    return applySecurityHeaders(NextResponse.redirect(new URL("/tutor", request.url)));
-  }
-
-  if (isTutorRoute && (session.role === "owner" || session.role === "trainer")) {
-    return applySecurityHeaders(NextResponse.redirect(new URL("/admin", request.url)));
+    return redirectToLogin(request, pathname);
   }
 
   return applySecurityHeaders(NextResponse.next());
