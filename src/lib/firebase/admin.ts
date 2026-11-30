@@ -31,6 +31,24 @@ export function canVerifyAdminTokens(): boolean {
   return hasServiceAccountCredentials() || isEmulatorAdminMode();
 }
 
+function normalizePrivateKey(raw: string): string {
+  let cleaned = raw.trim().replace(/^["']+|["']+$/g, "");
+  // Converte \n ou \\n literais em quebras de linha reais
+  cleaned = cleaned.replace(/\\+n/g, "\n").replace(/\r/g, "");
+
+  const match = cleaned.match(
+    /-----BEGIN ([A-Z ]+)-----([\s\S]*?)-----END ([A-Z ]+)-----/
+  );
+  if (!match) {
+    return cleaned;
+  }
+
+  const headerType = match[1].trim();
+  const base64Body = match[2].replace(/[^A-Za-z0-9+/=]/g, "");
+  const wrappedLines = base64Body.match(/.{1,64}/g)?.join("\n") ?? base64Body;
+  return `-----BEGIN ${headerType}-----\n${wrappedLines}\n-----END ${headerType}-----\n`;
+}
+
 export function getAdminApp(): App {
   if (getApps().length > 0) {
     return getApp();
@@ -56,10 +74,7 @@ export function getAdminApp(): App {
   }
 
   if (hasServiceAccountCredentials()) {
-    const cleanPrivateKey = process.env
-      .FIREBASE_PRIVATE_KEY!.trim()
-      .replace(/^["']|["']$/g, "")
-      .replace(/\\n/g, "\n");
+    const cleanPrivateKey = normalizePrivateKey(process.env.FIREBASE_PRIVATE_KEY!);
     return initializeApp({
       credential: cert({
         projectId,
