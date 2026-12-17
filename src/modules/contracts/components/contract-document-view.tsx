@@ -1,7 +1,10 @@
 "use client";
 
 import Image from "next/image";
-import type { ContractRecord } from "@/types/contracts";
+import {
+  formatContractCityAndDate,
+  type ContractRecord,
+} from "@/types/contracts";
 
 interface ContractDocumentViewProps {
   contract: ContractRecord;
@@ -52,6 +55,11 @@ export function ContractDocumentView({ contract }: ContractDocumentViewProps) {
     contract.clientName.trim() || contract.clientSignedName?.trim() || "";
   const displayClientCpf =
     contract.clientCpf.trim() || contract.clientSignedCpf?.trim() || "";
+  const displayCityAndDate =
+    contract.cityAndDate.trim() ||
+    formatContractCityAndDate(
+      contract.createdAtIso ? new Date(contract.createdAtIso) : new Date()
+    );
 
   return (
     <article className="contract-print-sheet mx-auto w-full max-w-[800px] rounded-xl border border-neutral-200 bg-white p-6 text-[13.5px] leading-relaxed text-neutral-900 shadow-sm sm:p-10 print:max-w-none print:rounded-none print:border-0 print:p-0 print:shadow-none">
@@ -377,7 +385,7 @@ export function ContractDocumentView({ contract }: ContractDocumentViewProps) {
         <p className="pt-2">
           Local e data:{" "}
           <BlankOrValue
-            value={contract.cityAndDate}
+            value={displayCityAndDate}
             minWidthClass="min-w-[220px] sm:min-w-[300px]"
           />
         </p>

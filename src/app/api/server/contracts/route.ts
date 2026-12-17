@@ -6,7 +6,10 @@ import {
   requireBearerCaller,
   ServerActionError,
 } from "@/lib/server/auth-guard";
-import type { ContractRecord } from "@/types/contracts";
+import {
+  formatContractCityAndDate,
+  type ContractRecord,
+} from "@/types/contracts";
 
 function strField(value: unknown, maxLen: number): string {
   if (typeof value !== "string") return "";
@@ -148,7 +151,8 @@ export async function POST(request: NextRequest) {
           body.imageUsageAuthorized === "yes" || body.imageUsageAuthorized === "no"
             ? body.imageUsageAuthorized
             : "",
-        cityAndDate: strField(body.cityAndDate, 140),
+        cityAndDate:
+          strField(body.cityAndDate, 140) || formatContractCityAndDate(),
       };
 
       const now = FieldValue.serverTimestamp();

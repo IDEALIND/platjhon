@@ -27,6 +27,7 @@ import {
 import { fetchDogsByTutor, fetchTutorsPage } from "@/modules/crm/crm-service";
 import {
   DEFAULT_CONTRACTOR_INFO,
+  formatContractCityAndDate,
   type ContractDraftInput,
   type ContractImageConsent,
   type ContractPaymentMethod,
@@ -63,7 +64,7 @@ function emptyDraft(): ContractDraftInput {
     installmentsCount: "",
     installmentValue: "",
     imageUsageAuthorized: "",
-    cityAndDate: "",
+    cityAndDate: formatContractCityAndDate(),
   };
 }
 
@@ -290,15 +291,15 @@ export function ContractFormDialog({
             <p className="text-xs text-muted-foreground">
               Se você vincular um tutor, o contrato aparecerá automaticamente na área dele para assinatura digital pelo celular.
             </p>
-            <div className="grid gap-3 sm:grid-cols-2">
-              <div className="space-y-1.5">
+            <div className="grid gap-4 sm:grid-cols-2">
+              <div className="min-w-0 space-y-1.5">
                 <Label>Tutor</Label>
                 <Select
                   value={form.tutorId ?? "__none__"}
                   onValueChange={handleSelectTutor}
                 >
-                  <SelectTrigger>
-                    <SelectValue>
+                  <SelectTrigger className="w-full min-w-0">
+                    <SelectValue className="truncate">
                       {selectedTutor
                         ? selectedTutor.name
                         : "Nenhum (preencher manual / em branco)"}
@@ -317,15 +318,15 @@ export function ContractFormDialog({
                 </Select>
               </div>
 
-              <div className="space-y-1.5">
+              <div className="min-w-0 space-y-1.5">
                 <Label>Cão</Label>
                 <Select
                   value={form.dogId ?? "__none__"}
                   onValueChange={handleSelectDog}
                   disabled={!form.tutorId}
                 >
-                  <SelectTrigger>
-                    <SelectValue>
+                  <SelectTrigger className="w-full min-w-0">
+                    <SelectValue className="truncate">
                       {selectedDog
                         ? selectedDog.name
                         : form.tutorId
@@ -466,12 +467,12 @@ export function ContractFormDialog({
           </div>
 
           {/* Prazo, Valor e Pagamento */}
-          <div className="space-y-3">
+          <div className="space-y-4">
             <p className="text-xs font-semibold tracking-wide text-primary uppercase">
               Cláusulas 5ª, 6ª e 9ª — Prazo, Valor e Uso de Imagem
             </p>
-            <div className="grid gap-3 sm:grid-cols-3">
-              <div className="space-y-1.5">
+            <div className="grid gap-4 sm:grid-cols-3">
+              <div className="min-w-0 space-y-1.5">
                 <Label htmlFor="contract-sessions">Nº de sessões</Label>
                 <Input
                   id="contract-sessions"
@@ -482,7 +483,7 @@ export function ContractFormDialog({
                   }
                 />
               </div>
-              <div className="space-y-1.5">
+              <div className="min-w-0 space-y-1.5">
                 <Label htmlFor="contract-start-date">Data de início</Label>
                 <Input
                   id="contract-start-date"
@@ -493,7 +494,7 @@ export function ContractFormDialog({
                   }
                 />
               </div>
-              <div className="space-y-1.5">
+              <div className="min-w-0 space-y-1.5">
                 <Label htmlFor="contract-total-value">Valor total (R$)</Label>
                 <Input
                   id="contract-total-value"
@@ -506,8 +507,8 @@ export function ContractFormDialog({
               </div>
             </div>
 
-            <div className="grid gap-3 sm:grid-cols-3">
-              <div className="space-y-1.5">
+            <div className="grid gap-4 sm:grid-cols-3">
+              <div className="min-w-0 space-y-1.5">
                 <Label>Forma de pagamento</Label>
                 <Select
                   value={form.paymentMethod || "__blank__"}
@@ -521,8 +522,8 @@ export function ContractFormDialog({
                     }))
                   }
                 >
-                  <SelectTrigger>
-                    <SelectValue>
+                  <SelectTrigger className="w-full min-w-0">
+                    <SelectValue className="truncate">
                       {PAYMENT_LABELS[form.paymentMethod]}
                     </SelectValue>
                   </SelectTrigger>
@@ -534,7 +535,7 @@ export function ContractFormDialog({
                 </Select>
               </div>
 
-              <div className="space-y-1.5">
+              <div className="min-w-0 space-y-1.5">
                 <Label htmlFor="contract-installments-count">
                   Nº de parcelas
                 </Label>
@@ -552,7 +553,7 @@ export function ContractFormDialog({
                 />
               </div>
 
-              <div className="space-y-1.5">
+              <div className="min-w-0 space-y-1.5">
                 <Label htmlFor="contract-installment-value">
                   Valor da parcela (R$)
                 </Label>
@@ -571,8 +572,8 @@ export function ContractFormDialog({
               </div>
             </div>
 
-            <div className="grid gap-3 sm:grid-cols-2">
-              <div className="space-y-1.5">
+            <div className="space-y-4">
+              <div className="min-w-0 space-y-1.5">
                 <Label>Cláusula 9ª — Uso de imagem</Label>
                 <Select
                   value={form.imageUsageAuthorized || "__blank__"}
@@ -586,8 +587,8 @@ export function ContractFormDialog({
                     }))
                   }
                 >
-                  <SelectTrigger>
-                    <SelectValue>
+                  <SelectTrigger className="w-full min-w-0">
+                    <SelectValue className="truncate">
                       {IMAGE_CONSENT_LABELS[form.imageUsageAuthorized]}
                     </SelectValue>
                   </SelectTrigger>
@@ -601,11 +602,12 @@ export function ContractFormDialog({
                 </Select>
               </div>
 
-              <div className="space-y-1.5">
-                <Label htmlFor="contract-city-date">Local e data</Label>
+              <div className="min-w-0 space-y-1.5">
+                <Label htmlFor="contract-city-date">
+                  Local e data (automático na data de emissão)
+                </Label>
                 <Input
                   id="contract-city-date"
-                  placeholder="Ex.: São Lourenço da Mata/PE, ___/___/2026"
                   value={form.cityAndDate}
                   onChange={(e) =>
                     setForm((p) => ({ ...p, cityAndDate: e.target.value }))

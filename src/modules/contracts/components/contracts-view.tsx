@@ -36,6 +36,7 @@ import {
 } from "@/modules/contracts/contracts-service";
 import {
   DEFAULT_CONTRACTOR_INFO,
+  formatContractCityAndDate,
   type ContractImageConsent,
   type ContractRecord,
 } from "@/types/contracts";
@@ -68,7 +69,7 @@ function createBlankPreviewContract(orgId: string): ContractRecord {
     installmentsCount: "",
     installmentValue: "",
     imageUsageAuthorized: "",
-    cityAndDate: "",
+    cityAndDate: formatContractCityAndDate(),
     status: "pending_signature",
     clientSignatureDataUrl: null,
     clientSignedName: null,
