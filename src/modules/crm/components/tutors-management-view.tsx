@@ -15,6 +15,7 @@ import {
   Plus,
   Search,
   ShieldCheck,
+  Trash2,
   UserPlus,
   Users,
 } from "lucide-react";
@@ -29,6 +30,7 @@ import {
 import { TutorStatusBadge } from "@/modules/crm/components/status-badges";
 import { TutorFormDialog } from "@/modules/crm/components/tutor-form-dialog";
 import { TutorAccessDialog } from "@/modules/crm/components/tutor-access-dialog";
+import { TutorDeleteDialog } from "@/modules/crm/components/tutor-delete-dialog";
 import type { TutorRecord, TutorStatus } from "@/types/crm";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
@@ -71,6 +73,7 @@ export function TutorsManagementView() {
   const [formOpen, setFormOpen] = React.useState(false);
   const [editingTutor, setEditingTutor] = React.useState<TutorRecord | null>(null);
   const [accessTutor, setAccessTutor] = React.useState<TutorRecord | null>(null);
+  const [deleteTutor, setDeleteTutor] = React.useState<TutorRecord | null>(null);
 
   const queryKey = orgId ? `${orgId}:${statusFilter}:${refreshTick}` : null;
   const loading = Boolean(queryKey) && resolvedKey !== queryKey;
@@ -333,6 +336,16 @@ export function TutorsManagementView() {
                           )}
                         </Button>
                         <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon-sm"
+                          aria-label={`Excluir ${tutor.name}`}
+                          onClick={() => setDeleteTutor(tutor)}
+                          className="text-destructive hover:bg-destructive/10 hover:text-destructive"
+                        >
+                          <Trash2 className="size-3.5" />
+                        </Button>
+                        <Button
                           variant="ghost"
                           size="sm"
                           className="h-8 text-xs text-primary"
@@ -416,6 +429,16 @@ export function TutorsManagementView() {
                   >
                     <Pencil className="size-3.5" />
                   </Button>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="icon"
+                    className="size-9 rounded-xl border-destructive/30 text-destructive hover:bg-destructive/10 hover:text-destructive"
+                    aria-label={`Excluir ${tutor.name}`}
+                    onClick={() => setDeleteTutor(tutor)}
+                  >
+                    <Trash2 className="size-3.5" />
+                  </Button>
                 </div>
               </div>
             ))}
@@ -465,6 +488,15 @@ export function TutorsManagementView() {
         }}
         tutor={accessTutor}
         onCreated={reload}
+      />
+
+      <TutorDeleteDialog
+        open={Boolean(deleteTutor)}
+        onOpenChange={(open) => {
+          if (!open) setDeleteTutor(null);
+        }}
+        tutor={deleteTutor}
+        onDeleted={reload}
       />
     </div>
   );

@@ -671,3 +671,7 @@ export async function fetchAdminCrmMetrics(orgId: string): Promise<AdminCrmMetri
     recentActivities: activities.slice(0, 6),
   };
 }
+
+export async function deleteTutorViaServer(tutorId: string): Promise<void> {
+  await callServerApi("/api/server/tutors/delete", { tutorId });
+}

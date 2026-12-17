@@ -2,6 +2,7 @@
 
 import * as React from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import {
   Archive,
   ArchiveRestore,
@@ -14,6 +15,7 @@ import {
   Phone,
   Plus,
   ShieldCheck,
+  Trash2,
 } from "lucide-react";
 import { useAuth } from "@/components/auth/auth-provider";
 import { EmptyState } from "@/components/shared/empty-state";
@@ -32,6 +34,7 @@ import {
 } from "@/modules/crm/components/status-badges";
 import { TutorFormDialog } from "@/modules/crm/components/tutor-form-dialog";
 import { TutorAccessDialog } from "@/modules/crm/components/tutor-access-dialog";
+import { TutorDeleteDialog } from "@/modules/crm/components/tutor-delete-dialog";
 import { DogFormDialog } from "@/modules/crm/components/dog-form-dialog";
 import type { DogRecord, TutorRecord } from "@/types/crm";
 import { Alert, AlertDescription } from "@/components/ui/alert";
@@ -40,6 +43,7 @@ import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 
 export function TutorDetailView({ tutorId }: { tutorId: string }) {
+  const router = useRouter();
   const { user, claims } = useAuth();
   const orgId = claims.orgId;
 
@@ -51,6 +55,7 @@ export function TutorDetailView({ tutorId }: { tutorId: string }) {
 
   const [editOpen, setEditOpen] = React.useState(false);
   const [accessOpen, setAccessOpen] = React.useState(false);
+  const [deleteOpen, setDeleteOpen] = React.useState(false);
   const [dogDialogOpen, setDogDialogOpen] = React.useState(false);
 
   const queryKey = orgId ? `${orgId}:${tutorId}:${refreshTick}` : null;
@@ -167,6 +172,15 @@ export function TutorDetailView({ tutorId }: { tutorId: string }) {
                   <span>Arquivar</span>
                 </>
               )}
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setDeleteOpen(true)}
+              className="h-10 rounded-xl border-destructive/30 bg-card text-destructive hover:bg-destructive/10 hover:text-destructive"
+            >
+              <Trash2 className="size-4" />
+              <span>Excluir</span>
             </Button>
             <Button
               type="button"
@@ -376,6 +390,13 @@ export function TutorDetailView({ tutorId }: { tutorId: string }) {
         onOpenChange={setAccessOpen}
         tutor={tutor}
         onCreated={reload}
+      />
+
+      <TutorDeleteDialog
+        open={deleteOpen}
+        onOpenChange={setDeleteOpen}
+        tutor={tutor}
+        onDeleted={() => router.push("/admin/clientes")}
       />
     </div>
   );
