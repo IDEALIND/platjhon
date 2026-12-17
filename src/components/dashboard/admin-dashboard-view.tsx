@@ -86,7 +86,7 @@ export function AdminDashboardView() {
     {
       label: "Total de tutores",
       value: metrics.tutorsCount,
-      helper: "Dados reais · Collection tutors",
+      helper: "Tutores cadastrados",
       icon: Users,
       href: "/admin/clientes",
       tone: "forest" as const,
