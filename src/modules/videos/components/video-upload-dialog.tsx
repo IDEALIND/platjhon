@@ -3,6 +3,7 @@
 import * as React from "react";
 import { AlertCircle, Camera, FileVideo, Loader2, Upload } from "lucide-react";
 import {
+  validateVideoDurationLimit,
   validateVideoSubmissionFile,
   videoSubmissionFormSchema,
 } from "@/lib/validators/videos-notifications";
@@ -70,13 +71,22 @@ function VideoUploadBody({
 
   const selectedDog = activeDogs.find((d) => d.id === dogId) ?? activeDogs[0];
 
-  function handleFileChange(event: React.ChangeEvent<HTMLInputElement>) {
-    const file = event.target.files?.[0];
+  async function handleFileChange(event: React.ChangeEvent<HTMLInputElement>) {
+    const inputEl = event.currentTarget;
+    const file = inputEl.files?.[0];
     if (!file) return;
     const err = validateVideoSubmissionFile(file);
     if (err) {
       setError(err);
-      event.target.value = "";
+      setVideoFile(null);
+      inputEl.value = "";
+      return;
+    }
+    const durationErr = await validateVideoDurationLimit(file, 60);
+    if (durationErr) {
+      setError(durationErr);
+      setVideoFile(null);
+      inputEl.value = "";
       return;
     }
     setError(null);
@@ -92,7 +102,7 @@ function VideoUploadBody({
       return;
     }
     if (!videoFile) {
-      setError("Escolha um vídeo pela câmera ou galeria (MP4, MOV ou WebM até 100 MB).");
+      setError("Escolha um vídeo pela câmera ou galeria (até 60 segundos, MP4, MOV ou WebM).");
       return;
     }
 
@@ -209,7 +219,7 @@ function VideoUploadBody({
       <div className="space-y-1.5">
         <Label htmlFor="vid-file" className="text-xs flex items-center gap-1.5">
           <Camera className="size-3.5 text-primary" />
-          <span>Vídeo privado pela câmera ou galeria (até 100 MB) *</span>
+          <span>Vídeo privado pela câmera ou galeria (até 60 segundos) *</span>
         </Label>
         <Input
           id="vid-file"

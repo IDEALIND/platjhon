@@ -1,6 +1,7 @@
 import { getDownloadURL, ref, uploadBytesResumable } from "firebase/storage";
 import { getFirebaseAuth, getFirebaseStorage } from "@/lib/firebase/client";
 import { useFirebaseEmulators } from "@/lib/firebase/config";
+import { validateVideoDurationLimit } from "@/lib/validators/videos-notifications";
 
 async function compressImageToSparkLimit(file: File): Promise<Blob> {
   if (!file.type.startsWith("image/") || file.size <= 550 * 1024) {
@@ -60,6 +61,13 @@ export async function uploadScopedMediaFile(params: {
   tutorId?: string | null;
   onProgress?: (percent: number) => void;
 }): Promise<{ url: string; storagePath: string }> {
+  if (params.contentType.startsWith("video/")) {
+    const durationError = await validateVideoDurationLimit(params.file, 60);
+    if (durationError) {
+      throw new Error(durationError);
+    }
+  }
+
   const enableFirebaseStorage =
     useFirebaseEmulators ||
     process.env.NEXT_PUBLIC_STORAGE_PROVIDER === "firebase";
@@ -120,7 +128,7 @@ export async function uploadScopedMediaFile(params: {
   const isImage = params.contentType.startsWith("image/");
   if (!isImage && params.file.size > 650 * 1024) {
     throw new Error(
-      "Vídeos acima de 650 KB em produção no plano Spark exigem configurar NEXT_PUBLIC_CLOUDINARY_* gratuito no .env ou Firebase Blaze."
+      "O envio de vídeos precisa estar com o armazenamento de mídia ativado. Solicite ao administrador a ativação do serviço de vídeos."
     );
   }
 
