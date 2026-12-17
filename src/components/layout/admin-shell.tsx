@@ -5,7 +5,6 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
   Bell,
-  Clock,
   LogOut,
   Menu,
   PanelLeftClose,
@@ -20,7 +19,6 @@ import { NotificationsCenterPanel } from "@/modules/notifications/components/not
 import { subscribeUserUnreadNotificationCount } from "@/modules/notifications/notifications-service";
 import { Button } from "@/components/ui/button";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
-import { Badge } from "@/components/ui/badge";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -203,9 +201,6 @@ export function AdminShell({
                 <ShieldCheck className="size-3.5 text-[#C9BFA9]" />
                 <span>Sessão Protegida ({roleLabel})</span>
               </div>
-              <p className="mt-1 text-[11px] text-sidebar-foreground/70 truncate">
-                Org: {session.orgId}
-              </p>
             </div>
           )}
 
@@ -312,14 +307,6 @@ export function AdminShell({
                 Ctrl K
               </kbd>
             </Button>
-
-            <Badge
-              variant="outline"
-              className="hidden xl:inline-flex items-center gap-1.5 h-9 px-3 rounded-lg bg-background text-xs font-normal text-muted-foreground"
-            >
-              <Clock className="size-3.5 text-sage" />
-              <span>America/Recife</span>
-            </Badge>
 
             {/* Central de Notificações */}
             <Sheet open={notificationsOpen} onOpenChange={setNotificationsOpen}>

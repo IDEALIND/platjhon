@@ -369,7 +369,7 @@ function AppointmentBookBody({
         <div className="flex items-center justify-between gap-2">
           <Label htmlFor="book-date" className="text-xs flex items-center gap-1.5">
             <CalendarDays className="size-3.5 text-primary" />
-            <span>Escolha a data (America/Recife)</span>
+            <span>Escolha a data</span>
           </Label>
           <Input
             id="book-date"

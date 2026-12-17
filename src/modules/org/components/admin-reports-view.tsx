@@ -252,7 +252,7 @@ export function AdminReportsView() {
                     Volume operacional — Últimos 30 dias
                   </h2>
                   <p className="text-xs text-muted-foreground">
-                    Série consolidada de atendimentos, tarefas aprovadas, avaliações e vídeos no fuso America/Recife.
+                    Série consolidada de atendimentos, tarefas aprovadas, avaliações e vídeos.
                   </p>
                 </div>
                 <PerformanceProductivityChart

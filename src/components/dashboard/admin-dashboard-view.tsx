@@ -15,7 +15,6 @@ import {
   CheckSquare,
   ChevronRight,
   ClipboardList,
-  Clock,
   Dog,
   PawPrint,
   Users,
@@ -95,7 +94,7 @@ export function AdminDashboardView() {
     {
       label: "Total de cães",
       value: metrics.dogsCount,
-      helper: "Dados reais · Collection dogs",
+      helper: "Prontuários cadastrados",
       icon: Dog,
       href: "/admin/caes",
       tone: "sage" as const,
@@ -103,7 +102,7 @@ export function AdminDashboardView() {
     {
       label: "Atendimentos do dia",
       value: metrics.todayAppointmentsCount,
-      helper: "Dados reais · America/Recife",
+      helper: "Agenda de hoje",
       icon: CalendarDays,
       href: "/admin/agenda",
       tone: "beige" as const,
@@ -111,7 +110,7 @@ export function AdminDashboardView() {
     {
       label: "Agendamentos pendentes",
       value: metrics.pendingAppointmentsCount,
-      helper: "Aguardando confirmação · Agenda",
+      helper: "Aguardando confirmação",
       icon: CalendarClock,
       href: "/admin/agenda",
       tone: "default" as const,
@@ -119,7 +118,7 @@ export function AdminDashboardView() {
     {
       label: "Atendimentos confirmados",
       value: metrics.confirmedAppointmentsCount,
-      helper: "Com trava slotLocks · Agenda",
+      helper: "Horários confirmados na agenda",
       icon: CalendarCheck,
       href: "/admin/agenda",
       tone: "sage" as const,
@@ -127,7 +126,7 @@ export function AdminDashboardView() {
     {
       label: "Tarefas pendentes",
       value: metrics.pendingTasksCount,
-      helper: "Dados reais · Collection taskAssignments",
+      helper: "Em andamento com tutores",
       icon: CheckSquare,
       href: "/admin/tarefas",
       tone: "default" as const,
@@ -135,7 +134,7 @@ export function AdminDashboardView() {
     {
       label: "Tarefas concluídas",
       value: metrics.completedTasksCount,
-      helper: "Aprovadas · Collection taskAssignments",
+      helper: "Aprovadas pelo adestrador",
       icon: CheckCircle2,
       href: "/admin/tarefas",
       tone: "sage" as const,
@@ -151,7 +150,7 @@ export function AdminDashboardView() {
     {
       label: "Planos de treino ativos",
       value: metrics.activePlansCount,
-      helper: "Dados reais · Collection trainingPlans",
+      helper: "Em execução no momento",
       icon: ClipboardList,
       href: "/admin/planos",
       tone: "forest" as const,
@@ -200,10 +199,6 @@ export function AdminDashboardView() {
         description="Visão executiva da operação. Indicadores de tutores, cães e atividades recentes atualizados em tempo real."
         actions={
           <div className="flex flex-wrap items-center gap-2">
-            <Badge variant="outline" className="h-9 px-3 rounded-lg bg-card font-normal text-xs">
-              <Clock className="size-3.5 text-sage mr-1.5" />
-              America/Recife
-            </Badge>
             <Button variant="outline" className="h-9 rounded-lg bg-card" render={<Link href="/admin/clientes" />}>
               Clientes
             </Button>
@@ -289,7 +284,7 @@ export function AdminDashboardView() {
                 Agenda do dia
               </h2>
               <p className="text-xs text-muted-foreground">
-                Atendimentos presenciais e online no fuso America/Recife.
+                Atendimentos presenciais e online agendados.
               </p>
             </div>
 

@@ -481,35 +481,135 @@ export function OrgSettingsView() {
                     />
                   </div>
                 </div>
+              </div>
 
-                <div className="space-y-1.5">
-                  <Label className="text-xs font-medium">Fuso horário padrão</Label>
-                  <Input
-                    disabled={!isOwner}
-                    value={timezone}
-                    onChange={(e) => setTimezone(e.target.value)}
-                    className="h-10 rounded-xl"
-                  />
-                </div>
-                <div className="space-y-1.5">
-                  <Label className="text-xs font-medium">Cor primária (#RRGGBB)</Label>
-                  <div className="flex gap-2">
-                    <Input
-                      disabled={!isOwner}
-                      value={primaryColor}
-                      onChange={(e) => setPrimaryColor(e.target.value)}
-                      className="h-10 rounded-xl font-mono text-xs"
-                    />
+              <div className="grid gap-5 sm:grid-cols-2">
+                <div className="space-y-2.5 rounded-xl border border-border/80 bg-muted/25 p-4">
+                  <div className="flex items-center justify-between gap-2">
+                    <Label className="text-xs font-semibold text-foreground">
+                      Cor primária
+                    </Label>
+                    <label className="inline-flex cursor-pointer items-center gap-2 rounded-lg border border-border bg-card px-2.5 py-1 text-[11px] font-medium text-muted-foreground hover:text-foreground">
+                      <input
+                        type="color"
+                        disabled={!isOwner}
+                        value={/^#[0-9a-fA-F]{6}$/.test(primaryColor) ? primaryColor : "#1B3B2B"}
+                        onChange={(e) => setPrimaryColor(e.target.value.toUpperCase())}
+                        className="size-5 cursor-pointer rounded border-0 bg-transparent p-0"
+                        aria-label="Selecionar cor primária personalizada"
+                      />
+                      <span>Escolher tom</span>
+                    </label>
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    {[
+                      { hex: "#1B3B2B", name: "Verde Floresta" },
+                      { hex: "#101A12", name: "Verde Militar" },
+                      { hex: "#080908", name: "Preto Profundo" },
+                      { hex: "#254A38", name: "Verde Musgo" },
+                      { hex: "#3B4D3B", name: "Oliva Escuro" },
+                      { hex: "#1E3A5F", name: "Azul Marinho" },
+                      { hex: "#2C3539", name: "Grafite" },
+                      { hex: "#4A2C2A", name: "Marrom Café" },
+                    ].map((swatch) => {
+                      const active =
+                        primaryColor.toUpperCase() === swatch.hex.toUpperCase();
+                      return (
+                        <button
+                          key={swatch.hex}
+                          type="button"
+                          disabled={!isOwner}
+                          title={swatch.name}
+                          aria-label={`Cor primária ${swatch.name}`}
+                          onClick={() => setPrimaryColor(swatch.hex)}
+                          style={{ backgroundColor: swatch.hex }}
+                          className={`size-8 rounded-full border-2 transition-transform hover:scale-105 disabled:cursor-not-allowed disabled:opacity-60 ${
+                            active
+                              ? "border-foreground ring-2 ring-primary ring-offset-2"
+                              : "border-white/80 shadow-sm"
+                          }`}
+                        />
+                      );
+                    })}
                   </div>
                 </div>
-                <div className="space-y-1.5">
-                  <Label className="text-xs font-medium">Cor secundária (#RRGGBB)</Label>
-                  <Input
-                    disabled={!isOwner}
-                    value={secondaryColor}
-                    onChange={(e) => setSecondaryColor(e.target.value)}
-                    className="h-10 rounded-xl font-mono text-xs"
-                  />
+
+                <div className="space-y-2.5 rounded-xl border border-border/80 bg-muted/25 p-4">
+                  <div className="flex items-center justify-between gap-2">
+                    <Label className="text-xs font-semibold text-foreground">
+                      Cor secundária
+                    </Label>
+                    <label className="inline-flex cursor-pointer items-center gap-2 rounded-lg border border-border bg-card px-2.5 py-1 text-[11px] font-medium text-muted-foreground hover:text-foreground">
+                      <input
+                        type="color"
+                        disabled={!isOwner}
+                        value={/^#[0-9a-fA-F]{6}$/.test(secondaryColor) ? secondaryColor : "#C6A64B"}
+                        onChange={(e) => setSecondaryColor(e.target.value.toUpperCase())}
+                        className="size-5 cursor-pointer rounded border-0 bg-transparent p-0"
+                        aria-label="Selecionar cor secundária personalizada"
+                      />
+                      <span>Escolher tom</span>
+                    </label>
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    {[
+                      { hex: "#C6A64B", name: "Dourado Oliva" },
+                      { hex: "#D8BD75", name: "Dourado Claro" },
+                      { hex: "#C9BFA9", name: "Bege Areia" },
+                      { hex: "#5B7A68", name: "Verde Sálvia" },
+                      { hex: "#ECE7DC", name: "Off-White" },
+                      { hex: "#8C6D46", name: "Caramelo" },
+                      { hex: "#A65D43", name: "Terracota" },
+                      { hex: "#64748B", name: "Cinza Ardósia" },
+                    ].map((swatch) => {
+                      const active =
+                        secondaryColor.toUpperCase() === swatch.hex.toUpperCase();
+                      return (
+                        <button
+                          key={swatch.hex}
+                          type="button"
+                          disabled={!isOwner}
+                          title={swatch.name}
+                          aria-label={`Cor secundária ${swatch.name}`}
+                          onClick={() => setSecondaryColor(swatch.hex)}
+                          style={{ backgroundColor: swatch.hex }}
+                          className={`size-8 rounded-full border-2 transition-transform hover:scale-105 disabled:cursor-not-allowed disabled:opacity-60 ${
+                            active
+                              ? "border-foreground ring-2 ring-primary ring-offset-2"
+                              : "border-white/80 shadow-sm"
+                          }`}
+                        />
+                      );
+                    })}
+                  </div>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border/70 bg-card px-4 py-3">
+                <span className="text-xs font-medium text-muted-foreground">
+                  Pré-visualização da paleta escolhida:
+                </span>
+                <div className="flex items-center gap-2">
+                  <span
+                    className="inline-flex items-center rounded-lg px-3 py-1.5 text-xs font-semibold text-white shadow-sm"
+                    style={{
+                      backgroundColor: /^#[0-9a-fA-F]{6}$/.test(primaryColor)
+                        ? primaryColor
+                        : "#1B3B2B",
+                    }}
+                  >
+                    Primária
+                  </span>
+                  <span
+                    className="inline-flex items-center rounded-lg px-3 py-1.5 text-xs font-semibold text-neutral-900 shadow-sm"
+                    style={{
+                      backgroundColor: /^#[0-9a-fA-F]{6}$/.test(secondaryColor)
+                        ? secondaryColor
+                        : "#C6A64B",
+                    }}
+                  >
+                    Secundária
+                  </span>
                 </div>
               </div>
 
@@ -523,13 +623,6 @@ export function OrgSettingsView() {
                   className="rounded-xl"
                 />
               </div>
-
-              {org && (
-                <p className="text-[11px] text-muted-foreground">
-                  Identificador da organização: <code className="font-mono">{org.id}</code> · Plano:{" "}
-                  {org.plan ?? "pro"} · Status: {org.status ?? "active"}
-                </p>
-              )}
 
               {isOwner && (
                 <Button type="submit" disabled={savingOrg} className="h-10 px-5 rounded-xl">

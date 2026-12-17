@@ -465,7 +465,7 @@ function AppointmentActionBody({
         </div>
 
         <p className="font-heading text-base font-semibold text-foreground pt-1">
-          {formatDateTimeRecife(appointment.startAt)} (America/Recife)
+          {formatDateTimeRecife(appointment.startAt)}
         </p>
 
         <p className="text-foreground">
@@ -915,7 +915,7 @@ export function AppointmentActionDialog({
             Detalhes do Atendimento
           </DialogTitle>
           <DialogDescription>
-            Fuso horário oficial America/Recife com validação de disponibilidade.
+            Consulte os detalhes e gerencie o horário deste atendimento.
           </DialogDescription>
         </DialogHeader>
         {open && appointment && (

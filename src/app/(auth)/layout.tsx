@@ -90,7 +90,7 @@ export default function AuthLayout({ children }: LayoutProps<"/">) {
             </li>
             <li className="flex items-center gap-3">
               <CalendarCheck className="size-4 shrink-0 text-[#C6A64B]" />
-              <span>Agenda organizada no fuso America/Recife sem dupla reserva</span>
+              <span>Agenda organizada sem conflito de horários</span>
             </li>
             <li className="flex items-center gap-3">
               <Smartphone className="size-4 shrink-0 text-[#C6A64B]" />

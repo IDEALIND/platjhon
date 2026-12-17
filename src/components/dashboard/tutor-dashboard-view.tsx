@@ -177,7 +177,7 @@ export function TutorDashboardView() {
         <KpiCard
           label="Próximos atendimentos"
           value={summary.upcomingAppointmentsCount}
-          helper="Fuso America/Recife"
+          helper="Agenda confirmada e pendente"
           icon={CalendarDays}
           href="/tutor/agendamentos"
           tone="default"
