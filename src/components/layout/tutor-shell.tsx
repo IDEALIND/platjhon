@@ -5,6 +5,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { Bell, LayoutGrid, LogOut, Search, UserCircle2 } from "lucide-react";
 import { BrandLogo } from "@/components/brand/brand-logo";
+import { InstallAppButton } from "@/components/pwa/install-app-button";
 import { GlobalSearchDialog } from "@/components/shared/global-search-dialog";
 import { useAuth } from "@/components/auth/auth-provider";
 import { NotificationsCenterPanel } from "@/modules/notifications/components/notifications-panel";
@@ -122,6 +123,8 @@ export function TutorShell({
                 </div>
               </SheetContent>
             </Sheet>
+
+            <InstallAppButton variant="header" />
 
             <DropdownMenu>
               <DropdownMenuTrigger

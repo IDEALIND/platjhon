@@ -13,6 +13,7 @@ import {
   ShieldCheck,
 } from "lucide-react";
 import { BrandLogo } from "@/components/brand/brand-logo";
+import { InstallAppButton } from "@/components/pwa/install-app-button";
 import { GlobalSearchDialog } from "@/components/shared/global-search-dialog";
 import { useAuth } from "@/components/auth/auth-provider";
 import { NotificationsCenterPanel } from "@/modules/notifications/components/notifications-panel";
@@ -307,6 +308,8 @@ export function AdminShell({
                 Ctrl K
               </kbd>
             </Button>
+
+            <InstallAppButton variant="header" />
 
             {/* Central de Notificações */}
             <Sheet open={notificationsOpen} onOpenChange={setNotificationsOpen}>

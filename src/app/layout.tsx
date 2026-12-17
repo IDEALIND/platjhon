@@ -31,9 +31,19 @@ export const metadata: Metadata = {
     "Plataforma profissional de gestão, acompanhamento comportamental, treinos e agenda para adestramento canino.",
   applicationName: "JHON DOG TRAINER",
   manifest: "/manifest.webmanifest",
+  appleWebApp: {
+    capable: true,
+    statusBarStyle: "black-translucent",
+    title: "JHON DOG TRAINER",
+  },
   icons: {
-    icon: "/icon.svg",
-    apple: "/icon.svg",
+    icon: [
+      { url: "/icons/icon-192.png", sizes: "192x192", type: "image/png" },
+      { url: "/icons/icon-512.png", sizes: "512x512", type: "image/png" },
+    ],
+    apple: [
+      { url: "/icons/apple-touch-icon.png", sizes: "180x180", type: "image/png" },
+    ],
   },
 };
 
@@ -41,7 +51,7 @@ export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
   viewportFit: "cover",
-  themeColor: "#1B3B2B",
+  themeColor: "#0B120C",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {

@@ -1,18 +1,26 @@
 {
+  "id": "/",
   "name": "JHON DOG TRAINER",
   "short_name": "Jhon Trainer",
   "description": "Plataforma profissional de adestramento canino, prontuários, planos, agenda e acompanhamento em tempo real.",
-  "start_url": "/",
+  "start_url": "/login",
+  "scope": "/",
   "display": "standalone",
-  "background_color": "#F7F5F0",
-  "theme_color": "#1B4332",
+  "background_color": "#0B120C",
+  "theme_color": "#0B120C",
   "orientation": "portrait-primary",
   "lang": "pt-BR",
   "icons": [
     {
-      "src": "/icon.svg",
-      "sizes": "any",
-      "type": "image/svg+xml",
+      "src": "/icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
       "purpose": "any maskable"
     }
   ]

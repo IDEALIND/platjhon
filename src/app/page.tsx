@@ -15,6 +15,7 @@ import {
 import { getServerSession } from "@/lib/auth/session";
 import { getDefaultRouteForRole } from "@/lib/auth/types";
 import { isPlatformInitializedServer } from "@/lib/server/firebase-operations";
+import { InstallAppButton } from "@/components/pwa/install-app-button";
 
 export const metadata: Metadata = {
   title: {
@@ -173,6 +174,8 @@ export default function HomePage() {
                 <span>FAZER LOGIN AGORA</span>
                 <ArrowRight className="size-4 stroke-[2.2] shrink-0 transition-transform duration-200 group-hover:translate-x-0.5" />
               </Link>
+
+              <InstallAppButton variant="landing" />
 
               <Suspense fallback={null}>
                 <FirstAccessCompactLink />

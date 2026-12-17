@@ -46,7 +46,6 @@ export function OrgSettingsView() {
 
   const [refreshTick, setRefreshTick] = React.useState(0);
   const [resolvedKey, setResolvedKey] = React.useState<string | null>(null);
-  const [org, setOrg] = React.useState<OrganizationRecord | null>(null);
   const [members, setMembers] = React.useState<OrganizationMemberRecord[]>([]);
   const [error, setError] = React.useState<string | null>(null);
 
@@ -103,7 +102,6 @@ export function OrgSettingsView() {
     ])
       .then(([orgData, memberList]) => {
         if (!active) return;
-        setOrg(orgData);
         setMembers(memberList);
         if (orgData) {
           setName(orgData.name ?? "");
